@@ -18,7 +18,7 @@ class AccountingReports
     ];
 
     public const FILTERS = [
-        'profit-loss' => ['from', 'to'], 'balance-sheet' => ['to'], 'cash-flow' => ['from', 'to'],
+        'profit-loss' => ['from', 'to'], 'balance-sheet' => ['to'], 'cash-flow' => ['from', 'to', 'source'],
         'receivables' => ['customer'], 'payables' => ['to', 'supplier'], 'sales' => ['from', 'to', 'customer', 'product', 'category', 'method', 'payment_status', 'invoice_status'],
         'payments' => ['from', 'to', 'customer', 'method', 'transaction', 'payment_status'], 'expenses' => ['from', 'to', 'supplier'],
         'inventory' => ['supplier', 'product', 'category'], 'cogs' => ['from', 'to', 'supplier'],
@@ -31,7 +31,8 @@ class AccountingReports
     public function report(string $kind, array $f): array
     {
         return match ($kind) {
-            'profit-loss', 'balance-sheet', 'cash-flow' => $this->statement($kind, $f),
+            'profit-loss', 'balance-sheet' => $this->statement($kind, $f),
+            'cash-flow' => $this->cashFlow($f),
             'receivables' => $this->receivables($f),
             'payables' => $this->payables($f),
             'sales' => $this->sales($f),
@@ -43,25 +44,55 @@ class AccountingReports
         };
     }
 
+    private function cashFlow(array $f): array
+    {
+        $cash = $this->ledger->entries($f, false)->where('e.classification', 'cash');
+        $source = $f['source'] ?? 'auto';
+        if ($source === 'payments') {
+            return $this->recordedCustomerCashFlow($f);
+        }
+        if (! $cash->exists()) {
+            return $source === 'ledger'
+                ? [['Cash flow', 'CAD'], [], 'No cash or bank journals have been imported through the selected end date.']
+                : $this->recordedCustomerCashFlow($f);
+        }
+
+        $flow = ['operating' => 'Operating activities', 'investing' => 'Investing activities',
+            'financing' => 'Financing activities', 'transfer' => 'Bank transfers (net)', 'opening' => 'Opening entries in period'];
+        $opening = (int) (clone $cash)->where('j.posted_on', '<', $f['from'])->sum('e.amount_cents');
+        $totals = $cash->where('j.posted_on', '>=', $f['from'])->groupBy('e.cash_flow')
+            ->selectRaw('e.cash_flow, SUM(e.amount_cents) AS total')->pluck('total', 'cash_flow');
+        $rows = [['Opening cash', self::money($opening)]];
+        foreach ($flow as $key => $label) {
+            $rows[] = [$label, self::money($totals[$key] ?? 0)];
+        }
+        $rows[] = ['Closing cash', self::money($opening + $totals->sum())];
+
+        return [['Cash flow', 'CAD'], $rows, 'Source: imported cash and bank journals. The balances reflect the journals and opening balances supplied.'];
+    }
+
+    private function recordedCustomerCashFlow(array $f): array
+    {
+        // Customer payments can overlap imported deposits. Keep the two sources separate.
+        $totals = $this->business->cash(['from' => $f['from'], 'to' => $f['to']])
+            ->whereIn('m.entry_kind', ['payment', 'refund', 'reversal', 'bounced_cheque'])
+            ->groupBy('m.entry_kind')->selectRaw('m.entry_kind, SUM(m.amount_cents) AS total')->pluck('total', 'entry_kind');
+        $rows = $totals->isEmpty() ? [] : [
+            ['Customer payments received', self::money($totals->get('payment', 0))],
+            ['Customer refunds paid', self::money($totals->get('refund', 0))],
+            ['Reversals and bounced cheques', self::money($totals->get('reversal', 0) + $totals->get('bounced_cheque', 0))],
+            ['Net recorded customer payments', self::money($totals->sum())],
+        ];
+
+        return [['Payment activity', 'CAD'], $rows,
+            'Source: confirmed customer payment activity recorded in the system. For bank balances, supplier payments, and other cash activity, select Imported cash and bank journals.'];
+    }
+
     private function statement(string $kind, array $f): array
     {
         $period = $this->ledger->entries($f);
         $asOf = $this->ledger->entries($f, false);
         $money = self::money(...);
-        $flow = ['operating' => 'Operating activities', 'investing' => 'Investing activities',
-            'financing' => 'Financing activities', 'transfer' => 'Bank transfers (net)', 'opening' => 'Opening entries in period'];
-        if ($kind === 'cash-flow') {
-            $opening = (int) (clone $asOf)->where('e.classification', 'cash')->where('j.posted_on', '<', $f['from'])->sum('e.amount_cents');
-            $totals = $period->where('e.classification', 'cash')->groupBy('e.cash_flow')
-                ->selectRaw('e.cash_flow, SUM(e.amount_cents) AS total')->pluck('total', 'cash_flow');
-            $rows = [['Opening cash', $money($opening)]];
-            foreach ($flow as $key => $label) $rows[] = [$label, $money($totals[$key] ?? 0)];
-            $rows[] = ['Closing cash', $money($opening + $totals->sum())];
-            return [['Cash flow', 'CAD'], $rows, $totals->isEmpty() && ! (clone $asOf)->where('e.classification', 'cash')->exists()
-                ? 'No cash or bank entries have been imported for this report.'
-                : 'Based on cash and bank entries in the imported CAD ledger.'];
-        }
-
         $activity = ['revenue', 'cogs', 'expense'];
         $entries = ($kind === 'profit-loss' ? $period->whereIn('e.classification', $activity) : $asOf)
             ->select('e.classification', 'e.account')->selectRaw('SUM(e.amount_cents) AS total')

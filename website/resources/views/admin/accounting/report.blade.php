@@ -14,6 +14,7 @@
                     'payment_status' => 'Payment status', 'transaction' => 'Transaction type', default => ucfirst($key),
                 };
                 $choices = match ($key) {
+                    'source' => ['auto' => 'Automatic', 'payments' => 'Recorded customer payments', 'ledger' => 'Imported cash and bank journals'],
                     'supplier' => $suppliers, 'category' => $categories,
                     'method' => ['cash' => 'Cash', 'card' => 'Card', 'paypal' => 'PayPal', 'etransfer' => 'E-transfer', 'cheque' => 'Cheque', 'credit' => 'Customer credit'],
                     'document_type' => \App\Services\AccountingDocuments::TYPES,
@@ -25,7 +26,8 @@
             @endphp
             <label>{{ $label }}
                 @if($choices !== null)
-                    <select class="form-control" name="{{ $key }}"><option value="">All</option>
+                    <select class="form-control" name="{{ $key }}">
+                        @unless($key === 'source')<option value="">All</option>@endunless
                         @foreach($choices as $value => $name)<option value="{{ $value }}" @selected((string) ($filters[$key] ?? '') === (string) $value)>{{ $name }}</option>@endforeach
                     </select>
                 @else
@@ -35,8 +37,8 @@
             </label>
         @endforeach
         <button class="btn btn-primary" type="submit">Run report</button>
-        <a class="btn btn-outline-primary" href="{{ route('admin.accounting.report', [$kind, ...$filters, 'format' => 'csv']) }}">Export CSV</a>
-        <a class="btn btn-outline-primary" href="{{ route('admin.accounting.report', [$kind, ...$filters, 'format' => 'print']) }}" target="_blank" rel="noopener">Print / Save PDF</a>
+        <button class="btn btn-outline-primary" type="submit" name="format" value="csv">Export CSV</button>
+        <button class="btn btn-outline-primary" type="submit" name="format" value="print" formtarget="_blank">Print / Save PDF</button>
     </form>
     @include('admin.accounting.table', ['rows' => $paginator])
     {{ $paginator->links() }}

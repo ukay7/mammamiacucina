@@ -25,6 +25,7 @@ class AccountingController extends Controller
         $active = AccountingReports::FILTERS[$kind];
         $rules = [
             'from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d',
+            'source' => 'nullable|in:auto,ledger,payments',
             'customer' => 'nullable|integer|exists:customers,id', 'supplier' => 'nullable|integer|exists:suppliers,id',
             'product' => 'nullable|integer|exists:products,id', 'category' => 'nullable|integer|exists:categories,id',
             'method' => 'nullable|in:cash,card,paypal,etransfer,cheque,credit',
