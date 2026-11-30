@@ -22,6 +22,8 @@
 @if($customer->account_type==='business')<span class="badge {{ $customer->user->business_approved_at?'badge-success':'badge-danger' }}">{{ $customer->user->business_approved_at?'Business approved':'Business approval pending' }}</span>@endif
 </div>
 <div class="customer-header-actions">
+<a class="btn btn-outline-primary" href="{{ route('admin.customers.statement', $customer) }}" target="_blank" rel="noopener">View Statement</a>
+<a class="btn btn-outline-primary" href="{{ route('admin.customers.statement', [$customer, 'download' => 1]) }}">Download Statement PDF</a>
 @if(auth()->user()->hasAdminPermission('credit-applications.manage') && \App\Services\AdminNavigation::allowed(auth()->user(), \App\Services\AdminNavigation::nodes()['access.admin.credit-applications.index']))
 <a class="btn btn-outline-primary" href="{{ route('admin.credit-applications.index', ['customer_id' => $customer->id]) }}">Credit Applications</a>
 @endif

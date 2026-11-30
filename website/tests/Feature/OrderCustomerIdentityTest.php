@@ -150,8 +150,9 @@ class OrderCustomerIdentityTest extends TestCase
                     foreach ($sheet->getRowIterator() as $row) $rows[] = $row->toArray();
                 }
                 $this->assertCount(2, $rows);
-                $this->assertSame(['Customer type', 'Business name'], array_slice($rows[0], -2));
-                $this->assertSame(['Business customer', 'Sweet Boutique'], array_slice($rows[1], -2));
+                $this->assertSame(['Customer type', 'Business name', 'Contact'], array_slice($rows[0], -3));
+                $this->assertSame(['Business customer', 'Sweet Boutique', 'Anthony Macri'], array_slice($rows[1], -3));
+                $this->assertSame('Sweet Boutique', $rows[1][4]);
                 $this->assertSame($order->number, $rows[1][0]);
             } finally {
                 $reader->close();

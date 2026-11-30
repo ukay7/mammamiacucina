@@ -119,6 +119,9 @@ Route::resource('catalogue',\App\Http\Controllers\CatalogueBookController::class
             Route::get('/journal-template', [$accounting, 'template'])->name('template');
             Route::post('/journal-import', [$accounting, 'import'])->name('import');
             Route::get('/document/{customer}/{kind}/{document}', [\App\Http\Controllers\CustomerDocumentController::class, 'accountingFile'])->whereNumber(['customer', 'document'])->name('document');
+            Route::get('/statements', [\App\Http\Controllers\Admin\CustomerStatementController::class, 'index'])->name('statements.index');
+            Route::post('/statements/print', [\App\Http\Controllers\Admin\CustomerStatementController::class, 'print'])->name('statements.print');
+            Route::get('/statements/{customer}', [\App\Http\Controllers\CustomerDocumentController::class, 'adminStatement'])->whereNumber('customer')->name('statements.show');
             Route::get('/{kind}', [$accounting, 'report'])->name('report');
         });
         Route::middleware(AdminAccess::class.':accounting.reconcile')->prefix('reports/payment-reconciliation')->name('payment-reconciliation.')->group(function () {
@@ -131,6 +134,7 @@ Route::resource('catalogue',\App\Http\Controllers\CatalogueBookController::class
             Route::get('/reports', [\App\Http\Controllers\Admin\BusinessReportController::class,'index'])->name('reports.index');
             Route::get('/reports/receivable-aging', [\App\Http\Controllers\Admin\ReceivableAgingController::class, 'index'])->name('reports.receivable-aging');
             Route::get('/reports/view/{kind}', [\App\Http\Controllers\Admin\BusinessReportController::class,'show'])->name('reports.business');
+            Route::get('/reports/print/sales', [\App\Http\Controllers\Admin\BusinessReportController::class,'printSales'])->name('reports.business.print');
             Route::get('/reports/export/{kind}', [\App\Http\Controllers\Admin\BusinessReportController::class,'export'])->name('reports.business.export');
             Route::get('/reports/order/{order}', [\App\Http\Controllers\Admin\BusinessReportController::class,'detail'])->name('reports.order');
             Route::post('/reports/order/{order}/schedule', [\App\Http\Controllers\Admin\BusinessReportController::class,'schedule'])->name('reports.schedule');
@@ -251,6 +255,7 @@ Route::resource('catalogue',\App\Http\Controllers\CatalogueBookController::class
         Route::get('/customers', [\App\Http\Controllers\Admin\CustomerController::class, 'index'])->middleware(AdminAccess::class.':orders.view')->name('customers.index');
         Route::get('/customers/business-requests', [\App\Http\Controllers\Admin\CustomerController::class, 'businessRequests'])->middleware(AdminAccess::class.':orders.view')->name('customers.business-requests');
         Route::get('/customers/{customer}', [\App\Http\Controllers\Admin\CustomerController::class, 'show'])->middleware(AdminAccess::class.':orders.view')->name('customers.show');
+        Route::get('/customers/{customer}/statement', [\App\Http\Controllers\CustomerDocumentController::class, 'adminStatement'])->middleware(AdminAccess::class.':orders.view')->name('customers.statement');
         Route::get('/customers/{customer}/file-cover', \App\Http\Controllers\Admin\CustomerFileCoverController::class)->middleware(AdminAccess::class.':orders.view')->name('customers.file-cover');
         Route::get('/suppliers', [\App\Http\Controllers\Admin\SupplierController::class, 'index'])->middleware(AdminAccess::class.':suppliers.view')->name('suppliers.index');
         Route::get('/suppliers/create', [\App\Http\Controllers\Admin\SupplierController::class, 'create'])->middleware(AdminAccess::class.':suppliers.manage')->name('suppliers.create');

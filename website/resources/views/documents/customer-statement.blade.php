@@ -2,22 +2,31 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>{{ $doc['title'] }}</title>
+    <title>{{ empty($bulk) ? 'Statement of Account' : 'Customer Statements of Account' }}</title>
     @include('documents.style')
     <style>
         body{background:#fff}.document{margin:0;padding:0;max-width:none}
         .doc-statement .doc-lines th{width:19%}.doc-statement .doc-lines th:last-child{width:24%}
         .doc-statement .doc-lines td,.doc-statement .doc-lines th{padding:6px}
         .doc-statement .statement-total{font-size:19px;font-weight:bold;color:#67471f}
+        .statement-batch{background:#eeeae3}
+        .statement-batch .document{max-width:186mm;margin:16px auto;padding:12mm}
+        @media print{
+            .statement-batch{background:#fff}
+            .statement-batch .document{max-width:none;margin:0;padding:0}
+            .statement-batch .document + .document{break-before:page;page-break-before:always}
+        }
     </style>
 </head>
-<body>
+<body @class(['statement-batch' => !empty($bulk)])>
+@if(!empty($bulk))<div class="doc-toolbar"><button type="button" onclick="window.print()">Print / Save PDF</button><span>{{ count($statements) }} customer statements</span></div>@endif
 @php($money = fn ($cents) => 'CAD '.number_format($cents / 100, 2))
+@foreach($statements as ['customer' => $customer, 'doc' => $doc, 'rows' => $rows, 'total' => $total, 'methods' => $methods])
 <main class="document doc-statement">
     @include('documents.header')
     <table class="doc-info" role="presentation"><tr>
         <td><h2>Customer</h2><p class="doc-billing-name">{{ $customer->business_name ?: $customer->name }}</p>
-            @if($customer->business_name)<p>{{ $customer->name }}</p>@endif
+            @if($customer->business_name)<p>Contact: {{ $customer->name }}</p>@endif
             <p>Account #{{ $customer->id }}</p><p>{{ $customer->email }}</p>
         </td>
         <td><h2>Current balance owing</h2><p class="statement-total">{{ $money($total) }}</p><p>Open invoice balances as of the statement date.</p></td>
@@ -40,5 +49,6 @@
         @include('documents.registration')
     </footer>
 </main>
+@endforeach
 </body>
 </html>

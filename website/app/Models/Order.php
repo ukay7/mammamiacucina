@@ -226,6 +226,11 @@ class Order extends Model
         return ucfirst(str_replace('_', ' ', $this->payment_status));
     }
 
+    public function getCustomerDisplayNameAttribute(): string
+    {
+        return trim((string) $this->customer?->business_name) ?: trim($this->first_name.' '.$this->last_name);
+    }
+
     public function getPaymentLabelAttribute(): string
     {
         if ($this->payment_method === 'credit') {

@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Customer;
-use App\Services\{CustomerDocuments, CustomerInvoicing, DocumentTheme, InvoicePayments, ReceivableAging};
+use App\Services\{CustomerDocuments, CustomerInvoicing, CustomerStatements, DocumentTheme};
 use App\Support\BusinessTime;
 use Dompdf\{Dompdf, Options};
 use Illuminate\Http\Request;
@@ -24,30 +24,22 @@ class CustomerDocumentController extends Controller
         return $this->show($request, $request->user()->customerRecord(), $kind, $document, $documents);
     }
 
-    public function statement(Request $request, InvoicePayments $payments, ReceivableAging $aging, DocumentTheme $theme)
+    public function statement(Request $request, CustomerStatements $statements)
     {
-        $customer = $request->user()->customerRecord();
-        $asOf = BusinessTime::now();
-        $rows = [];
-        foreach ($payments->invoices($customer)->oldest('issued_at')->oldest('id')->lazy(200) as $invoice) {
-            $balance = $aging->invoiceBalance($invoice);
-            if ($balance > 0) {
-                $rows[] = [
-                    'invoice' => $invoice->label,
-                    'order' => $invoice->order->number,
-                    'issued' => BusinessTime::format($invoice->issued_at, 'd M Y'),
-                    'due' => $invoice->paymentDueDate(),
-                    'balance' => $balance,
-                ];
-            }
-        }
-        $brand = $theme->brand();
-        $doc = ['brand' => $brand, 'title' => 'Statement of Account', 'number' => null, 'date' => $asOf->format('Y-m-d H:i:s T')];
-        $methods = $theme->remittance($brand);
-        $total = array_sum(array_column($rows, 'balance'));
+        return $this->statementDocument($request->user()->customerRecord(), $statements, true);
+    }
 
-        return $this->renderDocument('documents.customer-statement', compact('customer', 'doc', 'rows', 'total', 'methods'),
-            'account-statement-'.$customer->id.'-'.$asOf->toDateString(), true);
+    public function adminStatement(Request $request, Customer $customer, CustomerStatements $statements)
+    {
+        $request->validate(['download' => 'nullable|boolean']);
+
+        return $this->statementDocument($customer, $statements, $request->boolean('download'));
+    }
+
+    private function statementDocument(Customer $customer, CustomerStatements $statements, bool $download)
+    {
+        return $this->renderDocument('documents.customer-statement', ['statements' => $statements->build(collect([$customer]))],
+            'account-statement-'.$customer->id.'-'.BusinessTime::today()->toDateString(), $download, inlinePdf: true);
     }
 
     public function adminFile(Request $request, Customer $customer, string $kind, int $document, CustomerDocuments $documents)
@@ -123,14 +115,14 @@ class CustomerDocumentController extends Controller
         return $this->renderDocument($view, $data, $filename, $download);
     }
 
-    private function renderDocument(string $view, array $data, string $filename, bool $download)
+    private function renderDocument(string $view, array $data, string $filename, bool $download, bool $inlinePdf = false)
     {
         $html = view($view, $data)->render();
-        if (! $download) return response($html)->withHeaders($this->headers());
+        if (! $download && ! $inlinePdf) return response($html)->withHeaders($this->headers());
         abort_unless(extension_loaded('gd'), 503, 'PHP GD must be enabled before rendering document logos.');
         $pdf = new Dompdf(new Options(['isRemoteEnabled' => false, 'isPhpEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'defaultMediaType' => 'print']));
         $pdf->loadHtml($html); $pdf->setPaper('A4'); $pdf->render();
-        return $this->pdfResponse($pdf->output(), $filename.'.pdf', true);
+        return $this->pdfResponse($pdf->output(), $filename.'.pdf', $download);
     }
 
     private function headers(): array

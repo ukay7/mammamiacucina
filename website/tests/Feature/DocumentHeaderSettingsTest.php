@@ -66,6 +66,33 @@ class DocumentHeaderSettingsTest extends TestCase
         $this->assertSame('737385034RT0001', $settings->gst_hst_number);
     }
 
+    public function test_postal_code_correction_applies_to_existing_invoice_and_preserves_custom_addresses(): void
+    {
+        $this->login();
+        $settings = GeneralSetting::findOrFail(1);
+        $this->assertSame('471 Jevlan Dr, Woodbridge, ON L4L 8A1', $settings->document_warehouse_address);
+        $settings->update(['document_warehouse_address' => '471 Jevlan Dr, Woodbridge, ON L4L 8E3',
+            'pickup_address' => 'Separate checkout pickup address', 'financial_document_layout' => 'compact']);
+        $invoice = app(CustomerInvoicing::class)->issue($this->order())->fresh();
+        $snapshot = $invoice->getRawOriginal();
+        $url = route('admin.invoices.show', $invoice);
+        $this->get($url)->assertOk()->assertSee('Warehouse: 471 Jevlan Dr, Woodbridge, ON L4L 8E3');
+
+        $migration = require database_path('migrations/2026_11_30_230000_correct_document_warehouse_postal_code.php');
+        $migration->up();
+        $migration->up();
+        $corrected = $settings->fresh();
+        $this->assertSame($settings->revision + 1, $corrected->revision);
+        $this->assertSame($settings->pickup_address, $corrected->pickup_address);
+        $this->assertSame($settings->mailing_address, $corrected->mailing_address);
+        $this->get($url)->assertOk()->assertSee('Warehouse: 471 Jevlan Dr, Woodbridge, ON L4L 8A1')->assertDontSee('L4L 8E3');
+        $this->assertSame($snapshot, $invoice->fresh()->getRawOriginal());
+
+        $corrected->update(['document_warehouse_address' => '12 Custom Way, Woodbridge, ON L4L 8E3']);
+        $migration->up();
+        $this->assertSame($corrected->getRawOriginal(), $corrected->fresh()->getRawOriginal());
+    }
+
     public function test_settings_save_updates_document_details_preserves_pickup_and_rejects_stale_edits(): void
     {
         $this->login();

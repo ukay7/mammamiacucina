@@ -29,6 +29,7 @@ class BusinessReportController extends Controller
             'provider' => 'nullable|in:manual,helcim,stripe,paypal', 'q' => 'nullable|string|max:120', 'customer' => ['nullable', 'string', 'max:300', 'regex:/^(id:[1-9][0-9]*|email:.+)$/'],
             'balance' => 'nullable|in:due,refund', 'fulfillment' => 'nullable|in:pickup,delivery',
             'schedule' => 'nullable|in:scheduled,overdue,unscheduled',
+            'per_page' => 'nullable|in:30,50,100',
         ]);
         $f['from'] = $f['from'] ?? ($kind === 'fulfilment' ? \App\Support\BusinessTime::today() : \App\Support\BusinessTime::today()->startOfMonth())->toDateString();
         $f['to'] = $f['to'] ?? ($kind === 'fulfilment' ? \App\Support\BusinessTime::today()->addDays(7) : \App\Support\BusinessTime::today())->toDateString();
@@ -54,9 +55,21 @@ class BusinessReportController extends Controller
     {
         $filters = $this->filters($request, $kind);
         $data = $reports->report($kind, $filters);
-        $rows = $data['rows']->paginate(30)->withQueryString();
+        $rows = $data['rows']->paginate($kind === 'sales' ? (int) ($filters['per_page'] ?? 30) : 30)->withQueryString();
+        $recordedMethods = $kind === 'sales' ? $reports->recordedMethods($rows->pluck('id')->all()) : [];
 
-        return view('admin.reports.business', compact('kind', 'filters', 'rows') + $data);
+        return view('admin.reports.business', compact('kind', 'filters', 'rows', 'recordedMethods') + $data);
+    }
+
+    public function printSales(Request $request, BusinessReports $reports)
+    {
+        $kind = 'sales';
+        $filters = $this->filters($request, $kind);
+        $data = $reports->report($kind, $filters);
+        $rows = $data['rows']->get();
+        $recordedMethods = $reports->recordedMethods($rows->pluck('id')->all());
+
+        return view('admin.reports.sales-print', compact('kind', 'filters', 'rows', 'recordedMethods') + $data);
     }
 
     public function detail(Request $request, BusinessReports $reports, Order $order)
@@ -65,8 +78,9 @@ class BusinessReportController extends Controller
         abort_unless($reports->orders()->where('id', $order->id)->exists(), 404);
         $order->load(['items', 'payment', 'settlements']);
         $movements = $reports->cash([], false)->where('o.id', $order->id)->select('m.*')->orderByDesc('m.occurred_at')->limit(100)->get();
+        $recordedMethods = $reports->recordedMethods([$order->id])[$order->id] ?? [];
 
-        return response()->view('admin.reports.order-detail', compact('order', 'movements'))->header('Cache-Control', 'private, no-store');
+        return response()->view('admin.reports.order-detail', compact('order', 'movements', 'recordedMethods'))->header('Cache-Control', 'private, no-store');
     }
 
     public function schedule(Request $request, BusinessReports $reports, Order $order)
@@ -93,28 +107,33 @@ class BusinessReportController extends Controller
         $f = $this->filters($request, $kind);
         $query = $reports->report($kind, $f)['rows'];
 
-        return response()->streamDownload(function () use ($query, $kind) {
+        return response()->streamDownload(function () use ($query, $kind, $reports) {
             $out = fopen('php://output', 'w');
             $headers = match ($kind) {
-                'payments' => ['Order', 'Customer', 'Recorded at', 'Method', 'Provider', 'Entry', 'Amount CAD', 'Reference'],
+                'payments' => ['Order', 'Customer', 'Contact', 'Recorded at', 'Method', 'Provider', 'Entry', 'Amount CAD', 'Reference'],
                 'methods' => ['Method', 'Provider', 'Transactions', 'Orders', 'Received CAD', 'Refunded CAD', 'Net CAD', 'Reversed CAD', 'Method adjustments CAD'],
-                'customers' => ['Customer number', 'Business name', 'Customer', 'Email', 'Orders', 'Order value CAD', 'Net received CAD', 'Due CAD', 'Refund due CAD', 'Unconfirmed totals'],
-                default => ['Order', 'Customer', 'Email', 'Order date', 'Status', 'Method', 'Source', 'Fulfillment', 'Planned date', 'Order total CAD', 'Net received CAD', 'Amount due CAD', 'Refund due CAD'],
+                'customers' => ['Customer number', 'Customer', 'Contact', 'Email', 'Orders', 'Order value CAD', 'Net received CAD', 'Due CAD', 'Refund due CAD', 'Unconfirmed totals'],
+                default => ['Order', 'Customer', 'Contact', 'Email', 'Order date', 'Status', 'Order payment method', 'Source', 'Fulfillment', 'Planned date', 'Order total CAD', 'Net received CAD', 'Amount due CAD', 'Refund due CAD'],
             };
-            if ($kind === 'sales') array_splice($headers, 1, 0, ['Business name']);
+            if ($kind === 'sales') array_splice($headers, 7, 0, ['Recorded payments by method']);
             if (!in_array($kind,['payments','methods'])) $headers = array_merge($headers,['Credit notes CAD','Adjusted order value CAD']);
             fputcsv($out, $headers, ',', '"', '');
             $money = fn ($v) => $v === null ? 'Unconfirmed' : number_format($v / 100, 2, '.', '');
-            foreach ($query->cursor() as $r) {
-                $values = match ($kind) {
-                    'payments' => [$r->number, $r->first_name.' '.$r->last_name, BusinessReports::movementDate($r->occurred_at), $r->method, $r->provider, $r->entry_type, $money($r->amount_cents), $r->reference],
-                    'methods' => [$r->method, $r->provider, $r->transactions, $r->orders, $money($r->received), $money($r->refunded), $money($r->net), $money($r->reversed), $money($r->adjustments)],
-                    'customers' => [$r->customer_id ?? '', $r->business_name ?? '', $r->first_name.' '.$r->last_name, $r->email, $r->orders, $money($r->value), $money($r->received), $money($r->due), $money($r->refund_due), $r->unpriced],
-                    default => [$r->number, $r->first_name.' '.$r->last_name, $r->email, \App\Support\BusinessTime::format($r->ordered_at), Order::STATUSES[$r->status] ?? $r->status, $r->payment_method, $r->source, $r->fulfillment, $r->fulfillment_date, $money($r->total_cents), $money($r->net_cents), $money($r->balance_cents === null ? null : max(0, $r->balance_cents)), $money($r->balance_cents === null ? null : max(0, -$r->balance_cents))],
-                };
-                if ($kind === 'sales') array_splice($values, 1, 0, [$r->business_name ?? '']);
-                if (!in_array($kind,['payments','methods'])) $values = array_merge($values,[$money($kind==='customers'?$r->credits:$r->credit_cents),$money($kind==='customers'?$r->value-$r->credits:$r->adjusted_total_cents)]);
-                fputcsv($out, array_map(fn ($v) => preg_match('/^[=+@\-\t\r]/', (string) $v) ? "'".$v : ($v ?? ''), $values), ',', '"', '');
+            foreach ($query->cursor()->chunk(200) as $batch) {
+                $recorded = $kind === 'sales' ? $reports->recordedMethods($batch->pluck('id')->all()) : [];
+                foreach ($batch as $r) {
+                    $name = $kind === 'methods' ? '' : BusinessReports::customerName($r);
+                    $contact = filled($r->business_name ?? null) ? trim($r->first_name.' '.$r->last_name) : '';
+                    $values = match ($kind) {
+                        'payments' => [$r->number, $name, $contact, BusinessReports::movementDate($r->occurred_at), $r->method, $r->provider, $r->entry_type, $money($r->amount_cents), $r->reference],
+                        'methods' => [$r->method, $r->provider, $r->transactions, $r->orders, $money($r->received), $money($r->refunded), $money($r->net), $money($r->reversed), $money($r->adjustments)],
+                        'customers' => [$r->customer_id ?? '', $name, $contact, $r->email, $r->orders, $money($r->value), $money($r->received), $money($r->due), $money($r->refund_due), $r->unpriced],
+                        default => [$r->number, $name, $contact, $r->email, \App\Support\BusinessTime::format($r->ordered_at), Order::STATUSES[$r->status] ?? $r->status, BusinessReports::PAYMENT_METHODS[$r->payment_method] ?? $r->payment_method, $r->source, $r->fulfillment, $r->fulfillment_date, $money($r->total_cents), $money($r->net_cents), $money($r->balance_cents === null ? null : max(0, $r->balance_cents)), $money($r->balance_cents === null ? null : max(0, -$r->balance_cents))],
+                    };
+                    if ($kind === 'sales') array_splice($values, 7, 0, [implode(' / ', $recorded[$r->id] ?? [])]);
+                    if (!in_array($kind,['payments','methods'])) $values = array_merge($values,[$money($kind==='customers'?$r->credits:$r->credit_cents),$money($kind==='customers'?$r->value-$r->credits:$r->adjusted_total_cents)]);
+                    fputcsv($out, array_map(fn ($v) => ! is_numeric($v) && preg_match('/^\s*[=+\-@]|^[\t\r\n]/', (string) $v) ? "'".$v : ($v ?? ''), $values), ',', '"', '');
+                }
             }
             fclose($out);
         }, 'report-'.$kind.'-'.\App\Support\BusinessTime::today()->toDateString().'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);

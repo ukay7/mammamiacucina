@@ -118,17 +118,63 @@ class BusinessReportsTest extends TestCase
         $this->assertSame('Report Bakery', $response->viewData('rows')->firstWhere('customer_id', $a->id)->business_name);
         $customerCsv = $this->get('/admin/reports/export/customers')->assertOk()->streamedContent();
         $customerCsvRows = array_map(fn ($line) => str_getcsv($line, ',', '"', ''), explode("\n", trim($customerCsv)));
-        $this->assertSame(['Customer number', 'Business name', 'Customer', 'Email'], array_slice($customerCsvRows[0], 0, 4));
+        $this->assertSame(['Customer number', 'Customer', 'Contact', 'Email'], array_slice($customerCsvRows[0], 0, 4));
         $customerCsvRow = collect(array_slice($customerCsvRows, 1))->first(fn ($row) => $row[0] === (string) $a->id);
         $this->assertSame([(string) $a->id, 'Report Bakery', "'=FORMULA Customer", 'same@example.test'], array_slice($customerCsvRow, 0, 4));
-        $this->assertEquals(1, $this->get('/admin/reports/view/sales?customer=id:'.$a->id)->assertOk()->assertSeeInOrder([$businessOrder->number,'Report Bakery','=FORMULA Customer'])->viewData('rows')->total());
+        $this->assertEquals(1, $this->get('/admin/reports/view/sales?customer=id:'.$a->id)->assertOk()->assertSeeInOrder(['Report Bakery','Contact: =FORMULA Customer',$businessOrder->number])->viewData('rows')->total());
         $this->assertEquals(2, $this->get('/admin/reports/view/sales?customer=email:guest@example.test')->assertOk()->viewData('rows')->total());
         $csv = $this->get('/admin/reports/export/sales')->assertOk()->streamedContent();
         $this->assertStringContainsString("'=FORMULA", $csv);
-        $this->assertSame(['Order','Business name','Customer'],array_slice(str_getcsv(strtok($csv,"\n"),',','"',''),0,3));
+        $this->assertSame(['Order','Customer','Contact'],array_slice(str_getcsv(strtok($csv,"\n"),',','"',''),0,3));
         $this->assertStringContainsString('Report Bakery',$csv);
         $this->getJson('/admin/reports/view/sales?from=2026-10-20&to=2026-10-01')->assertUnprocessable();
         $this->getJson('/admin/reports/view/sales?from=2020-01-01&to=2026-10-01')->assertUnprocessable();
         $this->get('/admin/reports/view/unknown')->assertNotFound();
+    }
+
+    public function test_full_sales_print_ignores_screen_pagination_and_keeps_filters_and_totals(): void
+    {
+        $this->login();
+        $this->travelTo(now()->setDate(2026, 11, 20)->startOfDay()->addHours(16));
+        for ($i = 1; $i <= 54; $i++) {
+            $this->order(['number' => 'PRINT-'.str_pad((string) $i, 3, '0', STR_PAD_LEFT), 'source' => 'pos']);
+        }
+        $this->order(['number' => 'PRINT-WEBSITE', 'source' => 'website']);
+        $this->order(['number' => 'PRINT-OLDER', 'source' => 'pos', 'ordered_at' => now()->subMonth()]);
+        $filters = ['from' => '2026-11-01', 'to' => '2026-11-30', 'source' => 'pos'];
+
+        foreach ([30 => 30, 50 => 50, 100 => 54] as $size => $count) {
+            $page = $this->get(route('admin.reports.business', ['sales', ...$filters, 'per_page' => $size]))->assertOk();
+            $this->assertSame($count, $page->viewData('rows')->count());
+            $this->assertSame(54, $page->viewData('rows')->total());
+        }
+        $print = $this->get(route('admin.reports.business.print', $filters + ['per_page' => 30, 'page' => 2]))->assertOk()
+            ->assertSee('54 matching orders')->assertSee('PRINT-001')->assertSee('PRINT-054')->assertSee('$5,400.00')
+            ->assertDontSee('PRINT-WEBSITE')->assertDontSee('PRINT-OLDER');
+        $this->assertCount(54, $print->viewData('rows'));
+    }
+
+    public function test_sales_and_payment_exports_show_confirmed_methods_and_business_name(): void
+    {
+        $this->login();
+        $business = User::factory()->create(['account_type' => 'business'])->customerRecord();
+        $business->update(['business_name' => 'Novello Bakery Fixture']);
+        $order = $this->order(['number' => 'CHEQUE-TEST', 'customer_id' => $business->id, 'first_name' => 'Order',
+            'last_name' => 'Owner', 'subtotal_cents' => 19329, 'payment_method' => 'etransfer', 'payment_status' => 'paid', 'manual_collected_cents' => 0]);
+        $order->settlements()->create(['amount_cents' => 19329, 'method' => 'cheque', 'reference' => '1814', 'note' => 'Verified cheque']);
+        $split = $this->order(['number' => 'PARTIAL-SPLIT', 'customer_id' => $business->id, 'payment_method' => 'credit']);
+        $split->settlements()->create(['amount_cents' => 3000, 'method' => 'cash', 'note' => 'Cash part']);
+        $split->settlements()->create(['amount_cents' => 4000, 'method' => 'etransfer', 'note' => 'E-transfer part']);
+        $this->get(route('admin.reports.order', $order))->assertOk()
+            ->assertSeeTextInOrder(['Novello Bakery Fixture', 'Contact: Order Owner', 'Order payment method:', 'E-transfer', 'Paid by:', 'Cheque $193.29', '1814']);
+        $this->get(route('admin.reports.order', $split))->assertOk()->assertSeeTextInOrder(['Recorded payments:', 'Cash $30.00', 'E-transfer $40.00']);
+        $this->get(route('admin.reports.business', ['sales', 'q' => 'Novello Bakery Fixture', 'method' => 'etransfer']))->assertOk()
+            ->assertSee('Cheque $193.29')->assertSee('Order payment method')->assertDontSee('PARTIAL-SPLIT');
+        $sales = $this->get(route('admin.reports.business.export', ['sales', 'q' => 'Novello Bakery Fixture', 'method' => 'etransfer']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('"Order payment method","Recorded payments by method"', $sales);
+        $this->assertStringContainsString('E-transfer,"Cheque $193.29"', $sales);
+        $payments = $this->get(route('admin.reports.business.export', ['payments', 'method' => 'cheque']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('CHEQUE-TEST,"Novello Bakery Fixture","Order Owner"', $payments);
+        $this->assertSame(19329, $order->fresh()->net_received_cents);
     }
 }

@@ -82,6 +82,45 @@ class CustomerPortalTest extends TestCase
         $this->actingAs($this->customer())->post(route('customer.order.reorder', $order))->assertNotFound();
     }
 
+    public function test_staff_can_view_and_bulk_print_the_same_customer_statement(): void
+    {
+        $this->travelTo(now()->setDate(2026, 11, 30)->startOfDay()->addHours(16));
+        $buyer = $this->customer();
+        $second = $this->customer();
+        $paidBuyer = $this->customer();
+        $customer = $buyer->customerRecord();
+        $customer->update(['account_type' => 'business', 'business_name' => 'Statement Bakery Fixture']);
+        $invoice = $this->invoice($buyer, 18000, 'OPEN-STATEMENT');
+        $secondInvoice = $this->invoice($second, 15000, 'SECOND-STATEMENT');
+        $paid = $this->invoice($paidBuyer, 9500, 'PAID-STATEMENT');
+        $paid->order->updateQuietly(['payment_status' => 'paid', 'manual_collected_cents' => 9500]);
+        $invoice->order->settlements()->create(['amount_cents' => 3000, 'method' => 'cheque', 'note' => 'Confirmed partial payment']);
+
+        $filename = 'account-statement-'.$customer->id.'-'.BusinessTime::today()->toDateString().'.pdf';
+        $portal = $this->actingAs($buyer)->get(route('customer.statement'))->assertOk()->assertDownload($filename)->getContent();
+        $this->get(route('admin.customers.statement', $second->customerRecord()))->assertRedirect(route('customer.orders'));
+        $this->actingAs($this->admin())->get(route('admin.customers.show', $customer))->assertOk()->assertSee('View Statement')->assertSee('Download Statement PDF');
+        $admin = $this->get(route('admin.customers.statement', $customer))->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')->assertHeader('Content-Disposition', 'inline; filename='.$filename);
+        // PDF metadata timestamps and file identifiers change between render requests.
+        $pages = fn (string $pdf) => preg_replace('/^\/(?:CreationDate|ModDate) \([^\r\n]+\)\r?\n/m', '', Str::before($pdf, '/ID[<'));
+        $this->assertSame($pages($portal), $pages($admin->getContent()));
+        $this->get(route('admin.customers.statement', [$customer, 'download' => 1]))->assertOk()->assertDownload($filename);
+
+        $accountant = User::factory()->create(['role_id' => Role::where('name', 'Accountant / Bookkeeper')->value('id'), 'is_active' => true]);
+        $this->actingAs($accountant)->get(route('admin.accounting.statements.index'))->assertOk()->assertSee('Statement Bakery Fixture')
+            ->assertSee('Print All with a Balance')->assertDontSee($paidBuyer->customerRecord()->name);
+        $url = route('admin.accounting.statements.print');
+        $selected = $this->post($url, ['selection' => 'selected', 'customers' => [$customer->id]])->assertOk()
+            ->assertSee('Statement Bakery Fixture')->assertSee($invoice->label)->assertSee('CAD 150.00')->assertDontSee($secondInvoice->label);
+        $this->assertCount(1, $selected->viewData('statements'));
+        $all = $this->post($url, ['selection' => 'all'])->assertOk()->assertSee($invoice->label)->assertSee($secondInvoice->label)->assertDontSee($paid->label);
+        $this->assertCount(2, $all->viewData('statements'));
+        $this->get(route('admin.accounting.statements.show', $customer))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->post($url, ['selection' => 'selected', 'customers' => [$paidBuyer->customerRecord()->id]])->assertSessionHasErrors('customers');
+        $this->actingAs($buyer)->post($url, ['selection' => 'all'])->assertRedirect(route('customer.orders'));
+    }
+
     public function test_profile_approvals_cannot_overwrite_a_later_edit_and_rejections_are_recorded(): void
     {
         $buyer = $this->customer();

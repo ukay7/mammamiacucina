@@ -222,17 +222,17 @@ class OrderController extends Controller
         if (! $warehouseOnly) {
             $headers = array_merge($headers, ['Subtotal CAD', 'Payment method', 'Payment status']);
         }
-        $headers = array_merge($headers, ['Delivery service','From postal','From zone','To postal','To zone','Delivery CAD', 'Customer type', 'Business name']);
+        $headers = array_merge($headers, ['Delivery service','From postal','From zone','To postal','To zone','Delivery CAD', 'Customer type', 'Business name', 'Contact']);
         $rows = function () use ($query, $warehouseOnly) {
             foreach ($query->lazy(200) as $order) {
-                $row = [$order->number, \App\Support\BusinessTime::format($order->ordered_at,'Y-m-d H:i T'), $order->source==='pos'?'Quick Sale / POS':'Website', $order->fulfillment, trim($order->first_name.' '.$order->last_name), $order->email, $order->creator?->name ?? ($order->created_by ? 'Former user' : 'Website customer'), $order->status_label];
+                $row = [$order->number, \App\Support\BusinessTime::format($order->ordered_at,'Y-m-d H:i T'), $order->source==='pos'?'Quick Sale / POS':'Website', $order->fulfillment, $order->customer_display_name, $order->email, $order->creator?->name ?? ($order->created_by ? 'Former user' : 'Website customer'), $order->status_label];
                 if (! $warehouseOnly) {
                     $row = array_merge($row, [number_format($order->subtotal_cents / 100, 2, '.', ''), $order->payment_method, $order->payment_status]);
                 }
                 $row=array_merge($row,[$order->delivery_service_name??$order->delivery_service??($order->fulfillment==='pickup'?'Pick up':'Not recorded'),$order->delivery_from_postal??'', $order->delivery_from_zone??'', $order->delivery_to_postal??$order->postal_code, $order->delivery_to_zone??'', $order->delivery_cents===null?'':number_format($order->delivery_cents/100,2,'.','')]);
                 $profile = $order->customer;
                 $business = $profile?->account_type === 'business';
-                $row = array_merge($row, [$profile ? ($business ? 'Business customer' : 'Individual customer') : 'Guest customer', $business ? trim((string) $profile->business_name) : '']);
+                $row = array_merge($row, [$profile ? ($business ? 'Business customer' : 'Individual customer') : 'Guest customer', $business ? trim((string) $profile->business_name) : '', $business && filled($profile->business_name) ? trim($order->first_name.' '.$order->last_name) : '']);
                 yield $row;
             }
         };

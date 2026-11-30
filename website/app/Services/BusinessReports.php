@@ -21,6 +21,14 @@ class BusinessReports
         'fulfilment' => ['Delivery & Pickup Planner', 'Scheduled, overdue and unscheduled open orders.', 'truck'],
     ];
 
+    public const PAYMENT_METHODS = ['cash' => 'Cash', 'etransfer' => 'E-transfer', 'card' => 'Card',
+        'paypal' => 'PayPal', 'cheque' => 'Cheque', 'credit' => 'Customer Credit'];
+
+    public static function customerName(object $row): string
+    {
+        return trim($row->business_name ?? '') ?: trim($row->first_name.' '.$row->last_name);
+    }
+
     public function orders(array $filters = [])
     {
         $query = app(AdminDashboard::class)->balances()->leftJoin('customers as report_customer', 'report_customer.id', '=', 'o.customer_id')
@@ -38,7 +46,8 @@ class BusinessReports
         }
         if (! empty($filters['q'])) {
             $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $filters['q']).'%';
-            $query->where(fn ($q) => $q->where('o.number', 'like', $term)->orWhere('o.email', 'like', $term)->orWhere('o.first_name', 'like', $term)->orWhere('o.last_name', 'like', $term));
+            $query->where(fn ($q) => $q->where('o.number', 'like', $term)->orWhere('o.email', 'like', $term)
+                ->orWhere('report_customer.business_name', 'like', $term)->orWhere('o.first_name', 'like', $term)->orWhere('o.last_name', 'like', $term));
         }
 
         return DB::query()->fromSub($query, 'b');
@@ -88,6 +97,21 @@ class BusinessReports
         return $query;
     }
 
+    public function recordedMethods(array $orderIds): array
+    {
+        $methods = [];
+        foreach (array_chunk($orderIds, 500) as $ids) {
+            $rows = DB::query()->fromSub($this->movements(), 'm')->whereIntegerInRaw('m.order_id', $ids)
+                ->select('m.order_id', 'm.method')->selectRaw('SUM(m.amount_cents) AS net')
+                ->groupBy('m.order_id', 'm.method')->havingRaw('SUM(m.amount_cents) > 0')->orderBy('m.method')->get();
+            foreach ($rows as $row) {
+                $methods[$row->order_id][] = (self::PAYMENT_METHODS[$row->method] ?? ucfirst($row->method)).' $'.number_format($row->net / 100, 2);
+            }
+        }
+
+        return $methods;
+    }
+
     public function orderSummary($query): array
     {
         return (array) (clone $query)->selectRaw("COUNT(*) AS orders, COALESCE(SUM(CASE WHEN status != 'cancelled' THEN total_cents ELSE 0 END),0) AS value, COALESCE(SUM(credit_cents),0) AS credits, COALESCE(SUM(CASE WHEN status != 'cancelled' THEN adjusted_total_cents ELSE 0 END),0) AS adjusted_value, COALESCE(SUM(net_cents),0) AS received, COALESCE(SUM(CASE WHEN balance_cents > 0 THEN balance_cents ELSE 0 END),0) AS due, COALESCE(SUM(CASE WHEN balance_cents < 0 THEN -balance_cents ELSE 0 END),0) AS refund_due, SUM(CASE WHEN total_cents IS NULL THEN 1 ELSE 0 END) AS unpriced")->first();
@@ -107,7 +131,7 @@ class BusinessReports
             if ($kind === 'methods') {
                 $rows = (clone $query)->select('m.method', 'm.provider')->selectRaw('COUNT(*) AS transactions, COUNT(DISTINCT m.order_id) AS orders, '.$totals)->groupBy('m.method', 'm.provider')->orderByDesc('received');
             } else {
-                $rows = (clone $query)->select('o.id', 'o.number', 'o.first_name', 'o.last_name', 'o.account_type', 'm.*')->orderByDesc('m.occurred_at')->orderByDesc('m.order_id')->orderBy('m.entry_type');
+                $rows = (clone $query)->select('o.id', 'o.number', 'o.first_name', 'o.last_name', 'o.business_name', 'o.account_type', 'm.*')->orderByDesc('m.occurred_at')->orderByDesc('m.order_id')->orderBy('m.entry_type')->orderBy('m.source_id');
             }
             $timestampDay = \App\Support\BusinessTime::dayExpression('m.occurred_at', $f['from'], $f['to']);
             $daySql = "CASE WHEN LENGTH(m.occurred_at) = 10 THEN m.occurred_at ELSE $timestampDay END";

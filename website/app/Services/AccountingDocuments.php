@@ -38,11 +38,12 @@ class AccountingDocuments
                     BusinessTime::format($date), $label, $reference, $customer,
                     AccountingReports::money($amount), AccountingReports::money($tax), AccountingReports::money($balance),
                     $customer ? route('admin.accounting.document', [$customer, $kind, $record->id, 'download' => 1]) : '',
+                    $kind === 'invoice' ? $record->order->customer_display_name : ($record->customer_name ?? ''),
                 ];
             }
         }
         usort($rows, fn ($a, $b) => strcmp($b[0] ? BusinessTime::local($b[0])->format('c') : '', $a[0] ? BusinessTime::local($a[0])->format('c') : ''));
-        return [['Recorded (Toronto)', 'Document type', 'Reference', 'Customer #', 'Recorded CAD', 'Tax CAD', 'Current balance CAD', 'PDF'],
+        return [['Recorded (Toronto)', 'Document type', 'Reference', 'Customer #', 'Recorded CAD', 'Tax CAD', 'Current balance CAD', 'PDF', 'Customer'],
             $rows, 'Each row identifies a source document or saved version. Amounts across document types should not be added together.'];
     }
 
@@ -57,11 +58,12 @@ class AccountingDocuments
                     ->when($f['customer'] ?? null, fn ($q, $v) => $q->where('customer_id', $v))
                     ->when($f['method'] ?? null, fn ($q, $v) => $q->where('payment_method', $v))
                     ->when($f['payment_status'] ?? null, fn ($q, $v) => $q->where('payment_status', $v)))
-                ->with(['order.payment', 'order.settlements'])->lazyById(200);
+                ->with(['order.payment', 'order.settlements', 'order.customer'])->lazyById(200);
         }
         if ($kind === 'account-receipt') {
             return DB::table('customer_receipt_events as d')->join('customer_receipts as r', 'r.id', '=', 'd.customer_receipt_id')
-                ->selectRaw('d.id, r.customer_id, r.number AS reference, d.created_at AS recorded_at, d.snapshot')
+                ->join('customers as c', 'c.id', '=', 'r.customer_id')
+                ->selectRaw("d.id, r.customer_id, r.number AS reference, d.created_at AS recorded_at, d.snapshot, COALESCE(NULLIF(c.business_name, ''), c.name) AS customer_name")
                 ->where('d.created_at', '>=', $from)->where('d.created_at', '<', $to)
                 ->when($f['customer'] ?? null, fn ($q, $v) => $q->where('r.customer_id', $v))
                 ->when($f['method'] ?? null, fn ($q, $v) => $q->whereExists(fn ($line) => $line->from('customer_receipt_lines')
@@ -83,13 +85,21 @@ class AccountingDocuments
         } else {
             $query->join('orders as o', 'o.id', '=', $kind === 'initial-payment' ? 'd.id' : 'd.order_id');
         }
-        $query->leftJoin('payments as p', fn ($q) => $q->on('p.order_id', '=', 'o.id')->whereNull('p.superseded_at'))
+        $query->leftJoin('customers as c', 'c.id', '=', 'o.customer_id')
+            ->leftJoin('payments as p', fn ($q) => $q->on('p.order_id', '=', 'o.id')->whereNull('p.superseded_at'))
             ->where(fn ($q) => $q->whereNull('p.id')->orWhere('p.mode', 'live'))
             ->whereNull('o.deleted_at')->where('o.currency', 'CAD')->where($date, '>=', $from)->where($date, '<', $to)
             ->when($f['customer'] ?? null, fn ($q, $v) => $q->where('o.customer_id', $v))
             ->when($f['payment_status'] ?? null, fn ($q, $v) => $q->where('o.payment_status', $v))
             ->when($f['method'] ?? null, fn ($q, $v) => $q->where($kind === 'settlement' ? 'd.method' : 'o.payment_method', $v));
 
-        return $query->selectRaw("d.id, o.customer_id, $date AS recorded_at, $select")->lazyById(200, 'd.id', 'id');
+        $query->addSelect('c.business_name', 'o.first_name', 'o.last_name');
+
+        return $query->selectRaw("d.id, o.customer_id, $date AS recorded_at, $select")->lazyById(200, 'd.id', 'id')
+            ->map(function ($row) {
+                $row->customer_name = BusinessReports::customerName($row);
+
+                return $row;
+            });
     }
 }
