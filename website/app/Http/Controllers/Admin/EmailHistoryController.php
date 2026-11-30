@@ -16,6 +16,6 @@ class EmailHistoryController extends Controller {
  public function attachment(EmailHistory $email){
   $pdf=base64_decode($email->archive['attachment'] ?? '',true);
   abort_unless($pdf && str_starts_with($pdf,'%PDF-'),404);
-  return response($pdf)->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="order-'.$email->id.'.pdf"')->header('Cache-Control','no-store, private')->header('X-Content-Type-Options','nosniff');
+  return response($pdf)->header('Content-Type','application/pdf')->header('Content-Disposition','attachment; filename="'.$email->attachmentFilename().'"')->header('Cache-Control','no-store, private')->header('X-Content-Type-Options','nosniff');
  }
 }

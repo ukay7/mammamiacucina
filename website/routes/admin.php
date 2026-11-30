@@ -119,8 +119,14 @@ Route::resource('catalogue',\App\Http\Controllers\CatalogueBookController::class
             Route::get('/journal-template', [$accounting, 'template'])->name('template');
             Route::post('/journal-import', [$accounting, 'import'])->name('import');
             Route::get('/document/{customer}/{kind}/{document}', [\App\Http\Controllers\CustomerDocumentController::class, 'accountingFile'])->whereNumber(['customer', 'document'])->name('document');
-            Route::get('/statements', [\App\Http\Controllers\Admin\CustomerStatementController::class, 'index'])->name('statements.index');
-            Route::post('/statements/print', [\App\Http\Controllers\Admin\CustomerStatementController::class, 'print'])->name('statements.print');
+            $statements = \App\Http\Controllers\Admin\CustomerStatementController::class;
+            Route::get('/statements', [$statements, 'index'])->name('statements.index');
+            Route::post('/statements/print', [$statements, 'print'])->name('statements.print');
+            Route::post('/statements/export/{format}', [$statements, 'export'])->whereIn('format', ['pdf', 'xlsx'])->name('statements.export');
+            Route::middleware(AdminAccess::class.':customers.invoice-email')->group(function () use ($statements) {
+                Route::post('/statements/review-email', [$statements, 'reviewEmail'])->block(15, 10)->name('statements.review-email');
+                Route::post('/statements/email', [$statements, 'email'])->block(30, 10)->name('statements.email');
+            });
             Route::get('/statements/{customer}', [\App\Http\Controllers\CustomerDocumentController::class, 'adminStatement'])->whereNumber('customer')->name('statements.show');
             Route::get('/{kind}', [$accounting, 'report'])->name('report');
         });

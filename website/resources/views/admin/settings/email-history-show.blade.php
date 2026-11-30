@@ -13,7 +13,7 @@
 @if($archive['redacted'] ?? false)<div class="alert alert-info">Private verification and password-reset links are hidden in this saved copy. Sending uses the original links.</div>@endif
 <div class="border rounded p-3" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ $archive['body'] }}</div>
 @if(!empty($archive['attachment']))
-<a href="{{ route('admin.email.history.attachment',$email) }}" class="btn btn-primary mt-3">Download attached receipt (PDF)</a>
+<a href="{{ route('admin.email.history.attachment',$email) }}" class="btn btn-primary mt-3">{{ $email->type === 'customer_statement' ? 'Download attached statement (PDF)' : 'Download attached receipt (PDF)' }}</a>
 @endif
 @else
 <div class="alert alert-info">Content is unavailable. Older messages were not retained; queued messages are saved when a delivery attempt begins.</div>

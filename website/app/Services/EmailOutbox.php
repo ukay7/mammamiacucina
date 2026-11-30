@@ -49,13 +49,8 @@ class EmailOutbox
             $payload['credential_hash'] = hash('sha256', (string) $settings->api_key);
             $payload['from_address'] ??= $settings->from_address;
             $payload['from_name'] ??= $settings->from_name;
-            if (! empty($payload['document']) && ! isset($payload['attachment'])) {
-                $options = new Options(['isRemoteEnabled' => false, 'isPhpEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'defaultMediaType' => 'print']);
-                $pdf = new Dompdf($options);
-                $pdf->loadHtml(view('emails.order-document', $payload['document'])->render());
-                $pdf->setPaper('A4');
-                $pdf->render();
-                $payload['attachment'] = base64_encode($pdf->output());
+            if (! isset($payload['attachment']) && (! empty($payload['document']) || $entry->type === 'customer_statement')) {
+                $payload['attachment'] = base64_encode($this->renderAttachment($entry->type, $payload['document'] ?? []));
                 unset($payload['document']);
             }
             if (! $entry->archived_at) {
@@ -72,7 +67,7 @@ class EmailOutbox
         }
         try {
             $payload = $entry->payload;
-            $attachments = isset($payload['attachment']) ? [['filename' => 'order-'.$entry->id.'.pdf', 'content' => $payload['attachment']]] : [];
+            $attachments = isset($payload['attachment']) ? [['filename' => $entry->attachmentFilename(), 'content' => $payload['attachment']]] : [];
             $message = (new Email)->to(...$entry->recipients())->subject($entry->subject)->from(new Address($payload['from_address'], $payload['from_name']));
             if ($settings->delivery_method === 'resend') {
                 $messageId = app(ResendEmail::class)->send($settings, $message, $payload['body'], $payload['idempotency_key'], $attachments, $payload['html'] ?? null);
@@ -101,5 +96,26 @@ class EmailOutbox
 
             return false;
         }
+    }
+
+    private function renderAttachment(string $type, array $document): string
+    {
+        if ($type === 'customer_statement') {
+            $statement = $document['statement'] ?? null;
+            if (! is_array($statement) || ! is_array($statement['customer'] ?? null)) {
+                throw new \UnexpectedValueException('Missing customer statement snapshot.');
+            }
+            $statement['customer'] = (object) $statement['customer'];
+
+            return app(CustomerStatementPdf::class)->render([$statement]);
+        }
+
+        $options = new Options(['isRemoteEnabled' => false, 'isPhpEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'defaultMediaType' => 'print']);
+        $pdf = new Dompdf($options);
+        $pdf->loadHtml(view('emails.order-document', $document)->render());
+        $pdf->setPaper('A4');
+        $pdf->render();
+
+        return $pdf->output();
     }
 }

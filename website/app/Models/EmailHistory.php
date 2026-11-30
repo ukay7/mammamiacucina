@@ -9,6 +9,9 @@ class EmailHistory extends Model {
  public function recipients():array {
   return $this->alternate_recipient ? [$this->recipient,$this->alternate_recipient] : [$this->recipient];
  }
+ public function attachmentFilename(): string {
+  return $this->type === 'customer_statement' ? 'statement-of-account.pdf' : 'order-'.$this->id.'.pdf';
+ }
  protected static function booted():void {
   static::addGlobalScope('active_order',fn($query)=>$query->where(fn($q)=>$q->whereNull('order_id')->orWhereHas('order')));
  }

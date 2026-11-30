@@ -2,10 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Models\{EmailHistory, Role, User};
-use App\Services\{EmailArchive, OutgoingEmail};
+use App\Models\{EmailHistory, Role, SmtpSetting, User};
+use App\Services\{CustomerStatementEmails, CustomerStatements, EmailArchive, EmailOutbox, OutgoingEmail};
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\{DB, Http};
 use Tests\TestCase;
 
 class EmailArchiveTest extends TestCase
@@ -51,5 +51,52 @@ class EmailArchiveTest extends TestCase
         $this->assertStringNotContainsString('secret', $result['body']);
         $this->assertStringNotContainsString('signature=', $result['body']);
         $this->assertTrue($result['redacted']);
+    }
+
+    public function test_statement_delivery_sends_one_private_pdf_and_archives_it(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['api.resend.com/*' => Http::response(['id' => 'statement-accepted'])]);
+        SmtpSetting::forceCreate([
+            'id' => 1, 'enabled' => true, 'delivery_method' => 'resend', 'api_key' => 'fake-key',
+            'from_address' => 'sender@example.test', 'from_name' => 'MMC', 'revision' => 1,
+            'tested_revision' => 1, 'tested_at' => now(),
+        ]);
+        $buyer = User::factory()->create(['name' => 'Statement Customer', 'email' => 'primary@example.test', 'account_type' => 'individual']);
+        $customer = $buyer->customerRecord();
+        $customer->update(['email' => ' Primary@Example.Test ', 'alternate_email' => 'copy@example.test']);
+        $statement = app(CustomerStatements::class)->build(collect([$customer]))[0];
+        $statement['total'] = 4200;
+        $statement['rows'] = [['invoice' => 'INV-STATEMENT', 'order' => 'ORD-STATEMENT', 'issued' => '01 Nov 2026',
+            'due' => null, 'balance' => 4200]];
+
+        $emails = app(CustomerStatementEmails::class);
+        $message = $emails->message($statement);
+        $emails->queue($statement, 'statement-test');
+        $emails->queue($statement, 'statement-test');
+        $entry = EmailHistory::where('type', 'customer_statement')->sole();
+        $this->assertSame(['primary@example.test'], $entry->recipients());
+        $this->assertSame($message['subject'], $entry->subject);
+        $this->assertStringNotContainsString('INV-STATEMENT', DB::table('email_history')->where('id', $entry->id)->value('payload'));
+        Http::assertNothingSent();
+
+        $this->assertTrue(app(EmailOutbox::class)->deliver($entry->id));
+        Http::assertSentCount(1);
+        $request = Http::recorded()[0][0];
+        $this->assertSame(['primary@example.test'], $request['to']);
+        $this->assertSame($message['body'], $request['text']);
+        $this->assertCount(1, $request['attachments']);
+        $this->assertSame('statement-of-account.pdf', $request['attachments'][0]['filename']);
+        $pdf = base64_decode($request['attachments'][0]['content'], true);
+        $this->assertStringStartsWith('%PDF-', $pdf);
+
+        $entry->refresh();
+        $this->assertSame('accepted', $entry->status);
+        $this->assertNull($entry->payload);
+        $this->assertSame($request['attachments'][0]['content'], $entry->archive['attachment']);
+        $this->assertStringNotContainsString('%PDF-', DB::table('email_history')->where('id', $entry->id)->value('archive'));
+        $admin = User::factory()->create(['is_active' => true, 'role_id' => Role::where('is_super', true)->value('id')]);
+        $this->actingAs($admin)->get(route('admin.email.history.attachment', $entry))
+            ->assertOk()->assertDownload('statement-of-account.pdf')->assertHeader('Cache-Control', 'no-store, private')->assertContent($pdf);
     }
 }

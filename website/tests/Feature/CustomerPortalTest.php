@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\CustomerInvoice;
+use App\Models\EmailHistory;
 use App\Models\GatewaySetting;
 use App\Models\InvoicePayment;
 use App\Models\Order;
@@ -119,6 +120,72 @@ class CustomerPortalTest extends TestCase
         $this->get(route('admin.accounting.statements.show', $customer))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->post($url, ['selection' => 'selected', 'customers' => [$paidBuyer->customerRecord()->id]])->assertSessionHasErrors('customers');
         $this->actingAs($buyer)->post($url, ['selection' => 'all'])->assertRedirect(route('customer.orders'));
+    }
+
+    public function test_accounting_can_download_selected_or_all_customer_statements(): void
+    {
+        $first = $this->customer();
+        $second = $this->customer();
+        $this->invoice($first, 12349, 'EXPORT-ONE');
+        $this->invoice($second, 27651, 'EXPORT-TWO');
+        $accountant = User::factory()->create(['role_id' => Role::where('name', 'Accountant / Bookkeeper')->value('id'), 'is_active' => true]);
+        $this->actingAs($accountant)->get(route('admin.accounting.statements.index'))->assertOk()
+            ->assertSee('Export PDF')->assertSee('Export Excel')->assertDontSee('Email Statements');
+
+        $selection = ['selection' => 'selected', 'customers' => [$first->customerRecord()->id]];
+        $all = ['selection' => 'all'];
+        $filename = 'customer-statements-'.BusinessTime::today()->toDateString();
+        $pdfUrl = route('admin.accounting.statements.export', 'pdf');
+        foreach ([[$selection, 1], [$all, 2]] as [$input, $pageCount]) {
+            $pdf = $this->post($pdfUrl, $input)->assertOk()->assertDownload($filename.'.pdf')->getContent();
+            $this->assertStringStartsWith('%PDF-', $pdf);
+            $this->assertSame($pageCount, preg_match_all('/\/Type\s*\/Page\b/', $pdf));
+        }
+        $excel = $this->post(route('admin.accounting.statements.export', 'xlsx'), $selection)->assertOk()->assertDownload($filename.'.xlsx');
+        $this->assertStringStartsWith('PK', $excel->streamedContent());
+        $this->post(route('admin.accounting.statements.review-email'), $all)->assertForbidden();
+        $this->post(route('admin.accounting.statements.email'), ['token' => (string) Str::uuid()])->assertForbidden();
+        $this->actingAs($first)->post($pdfUrl, $all)->assertRedirect(route('customer.orders'));
+    }
+
+    public function test_statement_email_review_uses_each_customers_own_invoice_and_is_safe_to_retry(): void
+    {
+        $first = $this->customer();
+        $second = $this->customer();
+        $changed = $this->customer();
+        $invalid = $this->customer();
+        $settled = $this->customer();
+        $firstInvoice = $this->invoice($first, 12349, 'FIRST-EMAIL-STATEMENT');
+        $secondInvoice = $this->invoice($second, 27651, 'SECOND-EMAIL-STATEMENT');
+        $this->invoice($changed, 42000, 'CHANGED-EMAIL-STATEMENT');
+        $this->invoice($invalid, 1499, 'INVALID-EMAIL-STATEMENT');
+        $settledInvoice = $this->invoice($settled, 10000, 'SETTLED-EMAIL-STATEMENT');
+        $invalid->customerRecord()->update(['email' => 'invalid']);
+        $url = route('admin.accounting.statements.index');
+        $store = route('admin.accounting.statements.email');
+        $this->actingAs($this->admin())->get($url)->assertOk()->assertSee('Email Statements');
+        $review = $this->post(route('admin.accounting.statements.review-email'), ['selection' => 'all'])->assertOk()
+            ->assertSee($first->email)->assertSee($second->email)->assertSee('No valid email address')
+            ->assertSee('We appreciate your business. Please find your statement of account attached.');
+        $token = $review->viewData('token');
+        $this->assertSame(0, EmailHistory::where('type', 'customer_statement')->count());
+
+        $changed->customerRecord()->update(['email' => 'changed-while-reviewing@example.test']);
+        $settledInvoice->order->updateQuietly(['payment_status' => 'paid', 'manual_collected_cents' => 10000]);
+        $this->post($store, ['token' => $token])->assertRedirect($url)
+            ->assertSessionHas('status', '2 statement emails queued. Skipped 2 customers whose balance or email address changed.');
+        $emails = EmailHistory::where('type', 'customer_statement')->get()->keyBy('recipient');
+        $this->assertCount(2, $emails);
+        foreach ([[$first, $firstInvoice], [$second, $secondInvoice]] as [$buyer, $invoice]) {
+            $mail = $emails[$buyer->email];
+            $snapshot = $mail->payload['document']['statement'];
+            $this->assertSame('queued', $mail->status);
+            $this->assertSame([$buyer->email], $mail->recipients());
+            $this->assertSame($buyer->customerRecord()->id, $snapshot['customer']['id']);
+            $this->assertSame([$invoice->label], array_column($snapshot['rows'], 'invoice'));
+        }
+        $this->post($store, ['token' => $token])->assertRedirect($url)->assertSessionHasErrors('customers');
+        $this->assertSame(2, EmailHistory::where('type', 'customer_statement')->count());
     }
 
     public function test_profile_approvals_cannot_overwrite_a_later_edit_and_rejections_are_recorded(): void

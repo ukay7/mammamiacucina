@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>{{ empty($bulk) ? 'Statement of Account' : 'Customer Statements of Account' }}</title>
+    <title>{{ empty($bulk) && count($statements) === 1 ? 'Statement of Account' : 'Customer Statements of Account' }}</title>
     @include('documents.style')
     <style>
         body{background:#fff}.document{margin:0;padding:0;max-width:none}
@@ -14,7 +14,7 @@
         @media print{
             .statement-batch{background:#fff}
             .statement-batch .document{max-width:none;margin:0;padding:0}
-            .statement-batch .document + .document{break-before:page;page-break-before:always}
+            .doc-statement-new-page{break-before:page;page-break-before:always}
         }
     </style>
 </head>
@@ -22,7 +22,7 @@
 @if(!empty($bulk))<div class="doc-toolbar"><button type="button" onclick="window.print()">Print / Save PDF</button><span>{{ count($statements) }} customer statements</span></div>@endif
 @php($money = fn ($cents) => 'CAD '.number_format($cents / 100, 2))
 @foreach($statements as ['customer' => $customer, 'doc' => $doc, 'rows' => $rows, 'total' => $total, 'methods' => $methods])
-<main class="document doc-statement">
+<main @class(['document doc-statement', 'doc-statement-new-page' => ! $loop->first])>
     @include('documents.header')
     <table class="doc-info" role="presentation"><tr>
         <td><h2>Customer</h2><p class="doc-billing-name">{{ $customer->business_name ?: $customer->name }}</p>
