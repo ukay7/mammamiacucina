@@ -1,3 +1,4 @@
+@once
 <style>
 .handover{margin-top:16px;page-break-inside:avoid}
 .handover h2{margin:0 0 3px;font-size:13px;color:#594135;text-transform:uppercase;letter-spacing:.3px}
@@ -13,6 +14,7 @@
 .handover-hint{color:#83735e}.handover-option{white-space:nowrap;margin-right:5px}
 .handover-table th:nth-child(1){width:3%}.handover-table th:nth-child(2){width:8%}.handover-table th:nth-child(3){width:13%}.handover-table th:nth-child(4){width:9%}.handover-table th:nth-child(5){width:25%}.handover-table th:nth-child(6){width:21%}.handover-table th:nth-child(7){width:21%}
 </style>
+@endonce
 @php
     $pickup=$doc['is_pickup'];
     $steps=$pickup

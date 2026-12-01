@@ -222,9 +222,10 @@ class CustomerPortalTest extends TestCase
                 $this->assertEquals(250, $request['amount']);
                 $this->assertSame(0, $request['hasConvenienceFee']);
                 $this->assertCount(2, $request['invoiceRequest']['lineItems']);
+                $this->assertNotEmpty($request['invoiceRequest']['lineItems'][0]['sku']);
                 $transaction = ['invoiceNumber' => $request['invoiceRequest']['invoiceNumber'], 'transactionId' => '78910',
                     'status' => 'APPROVED', 'type' => 'purchase', 'currency' => 'CAD', 'amount' => '250.00'];
-                return Http::response(['checkoutToken' => 'invoice-test-123456', 'secretToken' => 'never-stored']);
+                return Http::response(['checkoutToken' => str_repeat('a', 22), 'secretToken' => 'never-stored']);
             }
             return Http::response(str_contains($request->url(), '/card-transactions?') ? [$transaction] : $transaction);
         });
@@ -233,7 +234,7 @@ class CustomerPortalTest extends TestCase
         $data = ['invoice_ids' => [$first->id, $second->id], 'expected_total' => 25000];
         $this->post(route('customer.invoice-payments.start'), ['invoice_ids' => [$other->id], 'expected_total' => 10000])->assertNotFound();
         $this->postJson(route('customer.invoice-payments.start'), array_replace($data, ['expected_total' => 24999]))->assertUnprocessable();
-        $this->post(route('customer.invoice-payments.start'), $data)->assertRedirect();
+        $this->post(route('customer.invoice-payments.start'), $data)->assertRedirect()->assertSessionHas('open_helcim', true);
         $payment = InvoicePayment::sole();
         $this->post(route('customer.invoice-payments.start'), $data)->assertRedirect(route('customer.invoice-payments.show', $payment->reference));
         $this->assertDatabaseCount('invoice_payments', 1);
@@ -273,7 +274,7 @@ class CustomerPortalTest extends TestCase
             if (str_ends_with($request->url(), '/helcim-pay/initialize')) {
                 $row = ['invoiceNumber' => $request['invoiceRequest']['invoiceNumber'], 'transactionId' => '78911', 'status' => 'APPROVED',
                     'type' => 'purchase', 'currency' => 'CAD', 'amount' => '200.00'];
-                return Http::response(['checkoutToken' => 'invoice-test-review']);
+                return Http::response(['checkoutToken' => str_repeat('b', 22)]);
             }
             return Http::response(str_contains($request->url(), '/card-transactions?') ? array_values(array_filter([$row, $refund])) : $row);
         });
@@ -290,6 +291,75 @@ class CustomerPortalTest extends TestCase
         $this->post(route('admin.invoice-payments.check', $payment->reference))->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('refunded', $payment->fresh()->status);
         $this->assertDatabaseCount('customer_receipts', 0);
+    }
+
+    public function test_abandoned_or_declined_helcim_attempts_leave_the_invoice_unpaid(): void
+    {
+        $buyer = $this->customer();
+        $invoice = $this->invoice($buyer, 25000, 'UNPAID-HELCIM');
+        $this->gateway();
+        Http::preventStrayRequests();
+        $detail = [];
+        $listed = [];
+        Http::fake(function ($request) use (&$detail, &$listed) {
+            if (str_ends_with($request->url(), '/helcim-pay/initialize')) {
+                return Http::response(['checkoutToken' => str_repeat('c', 22)]);
+            }
+
+            return Http::response(str_contains($request->url(), '/card-transactions?') ? $listed : $detail);
+        });
+        $this->actingAs($buyer)->post(route('customer.invoice-payments.start'), ['invoice_ids' => [$invoice->id], 'expected_total' => 25000])
+            ->assertRedirect()->assertSessionHas('open_helcim', true);
+        $payment = InvoicePayment::sole();
+        $confirmUrl = route('customer.invoice-payments.confirm', $payment->reference);
+        $checkUrl = route('customer.invoice-payments.check', $payment->reference);
+        $this->post($checkUrl)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame('unpaid', $invoice->order->fresh()->payment_status);
+
+        $detail = ['invoiceNumber' => $payment->provider_invoice, 'transactionId' => '78913', 'status' => 'DECLINED',
+            'type' => 'purchase', 'currency' => 'CAD', 'amount' => '250.00'];
+        $listed = [array_replace($detail, ['status' => 'APPROVED'])];
+        $this->postJson($confirmUrl, ['transaction_id' => '78913'])->assertOk()->assertJson(['paid' => false]);
+        $this->post($checkUrl)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertNull($payment->fresh()->paid_at);
+        $this->assertSame('unpaid', $invoice->order->fresh()->payment_status);
+        $this->assertSame(25000, $invoice->order->fresh()->balance_cents);
+        $this->assertDatabaseCount('customer_receipts', 0);
+        $this->assertDatabaseCount('order_settlements', 0);
+    }
+
+    public function test_portal_checkout_retries_an_invalid_token_and_supports_more_than_twenty_invoices(): void
+    {
+        $buyer = $this->customer();
+        $ids = [];
+        for ($i = 1; $i <= 21; $i++) {
+            $ids[] = $this->invoice($buyer, 2500, 'GROUPED-HELCIM-'.$i)->id;
+        }
+        $this->gateway();
+        Http::preventStrayRequests();
+        $token = 'invalid-length-token';
+        Http::fake(function ($request) use (&$token) {
+            $this->assertStringEndsWith('/helcim-pay/initialize', $request->url());
+            $this->assertEquals(525, $request['amount']);
+            $this->assertCount(1, $request['invoiceRequest']['lineItems']);
+            $this->assertEquals(525, $request['invoiceRequest']['lineItems'][0]['total']);
+
+            return Http::response(['checkoutToken' => $token]);
+        });
+        $url = route('customer.invoice-payments.start');
+        $selection = ['invoice_ids' => $ids, 'expected_total' => 52500];
+        $this->actingAs($buyer)->post($url, $selection)->assertRedirect()->assertSessionHas('open_helcim', false);
+        $this->assertSame('init_failed', InvoicePayment::sole()->status);
+        $this->assertNull(InvoicePayment::sole()->checkout_token);
+        $token = str_repeat('d', 22);
+        $this->post($url, $selection)->assertRedirect()->assertSessionHas('open_helcim', true);
+        $pending = InvoicePayment::where('status', 'pending')->sole();
+        $this->assertEqualsCanonicalizing($ids, $pending->allocations()->pluck('customer_invoice_id')->all());
+        $this->get(route('customer.invoice-payments.show', $pending->reference))->assertOk()->assertSee('data-open-on-load', false)
+            ->assertSee('Pay CAD $525.00 by card');
+        $this->assertDatabaseCount('order_settlements', 0);
     }
 
     public function test_support_is_owned_by_the_customer_and_staff_can_reply_update_status_and_keep_private_notes(): void

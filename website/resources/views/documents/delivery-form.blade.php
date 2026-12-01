@@ -10,10 +10,12 @@
 .doc-delivery-form .doc-lines .delivery-quantity-total>*{background:#f7f0e6;border-top:1px solid #b98c45;font-size:9px}
 .doc-delivery-form .doc-lines .delivery-quantity-total th{text-align:center}
 .delivery-completion{page-break-inside:avoid}
+@media print{.delivery-form-next-copy{break-before:page;page-break-before:always}}
 @if(!empty($pdf))body{background:#fff}.document{margin:0;padding:0;max-width:none}.doc-toolbar{display:none}@endif
 </style></head><body>
-@if(empty($pdf))<div class="doc-toolbar"><a href="{{ $backUrl }}">Back to order</a><button onclick="window.print()">Print</button><a href="{{ $downloadUrl }}">Download PDF</a></div>@endif
-<main class="document doc-delivery-form">
+@if(empty($pdf))<div class="doc-toolbar"><a href="{{ $backUrl }}">Back to order</a><button type="button" onclick="window.print()">Print 2 copies</button><a href="{{ $downloadUrl }}">Download PDF</a></div>@endif
+@for ($copy = 1; $copy <= 2; $copy++)
+<main @class(['document doc-delivery-form', 'delivery-form-next-copy' => $copy === 2])>
 @include('documents.header')
 <table class="doc-info"><tr><td><h2>Customer</h2>
 @foreach($doc['identity'] as $line)<div class="delivery-line {{ $loop->first?'delivery-name':'' }}">{{ $line }}@if($loop->first)<x-business-customer-icon :business="$doc['business_customer'] ?? false" :embedded="true" />@endif</div>@endforeach
@@ -38,4 +40,6 @@
 @include('documents.delivery-handover')
 <footer class="doc-footer"><strong>Thank you for choosing {{ $doc['brand']['name'] }}.</strong><p>Please quote {{ $doc['number'] }} with any delivery enquiries.</p>@include('documents.registration')</footer>
 </div>
-</main></body></html>
+</main>
+@endfor
+</body></html>

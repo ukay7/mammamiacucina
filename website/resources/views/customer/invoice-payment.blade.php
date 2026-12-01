@@ -43,7 +43,7 @@
     @if($payment->attention)<p class="alert alert-warning">{{ $staff || $payment->status === 'init_failed' ? $payment->attention : 'This payment needs review. Please contact Customer Service before paying again.' }}</p>@endif
     @if(! $staff && $canPay && $payment->status === 'pending' && $payment->expires_at->isFuture() && $payment->checkout_token)
         <p id="card-payment-message" role="status">Enter your card details in Helcim’s secure payment window.</p>
-        <div id="helcim-checkout" data-checkout-token="{{ $payment->checkout_token }}" data-confirm-url="{{ route('customer.invoice-payments.confirm', $payment->reference) }}" data-csrf="{{ csrf_token() }}">
+        <div id="helcim-checkout" data-checkout-token="{{ $payment->checkout_token }}" data-confirm-url="{{ route('customer.invoice-payments.confirm', $payment->reference) }}" data-csrf="{{ csrf_token() }}" @if(session('open_helcim')) data-open-on-load @endif>
             <button class="btn btn-primary" id="helcim-pay-button" type="button">Pay {{ $money($payment->amount_cents) }} by card</button>
         </div>
         <script src="https://secure.helcim.app/helcim-pay/services/start.js" defer></script>

@@ -150,7 +150,11 @@ class DocumentHeaderSettingsTest extends TestCase
     public function test_financial_documents_share_header_keep_disclaimers_and_do_not_rewrite_history(): void
     {
         $this->login();
-        GeneralSetting::findOrFail(1)->update(['phone' => '+1 (416) 700-9969', 'email' => 'Info@mammamiacucina.ca']);
+        GeneralSetting::findOrFail(1)->update([
+            'phone' => '+1 (416) 700-9969', 'email' => 'Info@mammamiacucina.ca',
+            'mailing_address' => "1 Sir Bodwin Place,\r\n\r\nMarkham, ON L3P 2X7",
+            'document_warehouse_address' => "471 Jevlan Dr\nWoodbridge, ON L4L 8A1",
+        ]);
         $order = $this->order();
         $invoice = app(CustomerInvoicing::class)->issue($order);
         $invoice->update(['issued_at' => '2026-11-02 18:12:00']);
@@ -160,8 +164,8 @@ class DocumentHeaderSettingsTest extends TestCase
         foreach ([$theme->order($order), $theme->order($order, $invoice), $theme->order($order, receipt: $entry)] as $doc) {
             $html = view('documents.financial', ['doc' => $doc, 'pdf' => true])->render();
             $this->assertRegistrationInFooter($html);
-            foreach (['Mamma Mia Cucina INC.', 'Contact Us:', 'Info@mammamiacucina.ca', 'Mailing Address:', '1 Sir Bodwin Place',
-                'Warehouse:', '471 Jevlan Dr', 'GST/HST: 737385034RT0001', 'Monday, 02 Nov 2026 13:12 EST',
+            foreach (['Mamma Mia Cucina INC.', 'Contact Us:', 'Info@mammamiacucina.ca', 'Mailing Address: 1 Sir Bodwin Place, Markham, ON L3P 2X7',
+                'Warehouse: 471 Jevlan Dr, Woodbridge, ON L4L 8A1', 'GST/HST: 737385034RT0001', 'Monday, 02 Nov 2026 13:12 EST',
                 'Order confirmations, invoices and payment receipts are separate records; they do not create additional charges.'] as $text) $this->assertStringContainsString($text, $html);
             $this->assertStringContainsString($doc['notice'], $html);
         }
@@ -174,6 +178,11 @@ class DocumentHeaderSettingsTest extends TestCase
         $this->assertStringContainsString('Mamma Mia Cucina INC.', $html);
         $this->assertStringContainsString('Check quantities before dispatch.', $html);
         $this->assertRegistrationInFooter($html);
+
+        $this->get(route('admin.orders.delivery-print', $order))->assertOk()
+            ->assertSee('Mailing Address: 1 Sir Bodwin Place, Markham, ON L3P 2X7')
+            ->assertSee('Warehouse: 471 Jevlan Dr, Woodbridge, ON L4L 8A1')
+            ->assertSee('Original pickup instructions');
     }
 
     public function test_revised_invoice_and_payment_receipt_can_switch_back_to_the_original_layout(): void

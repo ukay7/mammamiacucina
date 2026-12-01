@@ -49,7 +49,8 @@ class InvoicePaymentController extends Controller
             'expected_total' => 'required|integer|min:1|max:999999999']);
         $payment = $payments->start($request->user()->customerRecord(), array_map('intval', $data['invoice_ids']), (int) $data['expected_total']);
 
-        return redirect()->route('customer.invoice-payments.show', $payment->reference);
+        return redirect()->route('customer.invoice-payments.show', $payment->reference)
+            ->with('open_helcim', $payment->status === 'pending' && $payment->expires_at->isFuture());
     }
 
     public function show(Request $request, InvoicePayment $invoicePayment, InvoicePayments $payments)
@@ -68,7 +69,10 @@ class InvoicePaymentController extends Controller
             if (($transaction['invoiceNumber'] ?? '') !== $invoicePayment->provider_invoice) {
                 return response()->json(['message' => 'This charge does not belong to the selected invoices.'], 422);
             }
-            $payment = $payments->sync($invoicePayment);
+            if (($transaction['status'] ?? '') !== 'APPROVED' || ($transaction['type'] ?? '') !== 'purchase') {
+                return response()->json(['paid' => false, 'message' => 'Helcim did not confirm an approved card purchase for this attempt.']);
+            }
+            $payment = $payments->sync($invoicePayment, $transaction);
         } catch (\RuntimeException | \Illuminate\Http\Client\ConnectionException) {
             return response()->json(['message' => 'Confirmation is pending. Use Check payment status before trying again.'], 503);
         }

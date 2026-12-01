@@ -59,7 +59,7 @@ class OrderDeliveryDocumentsTest extends TestCase
         $f=$this->fixture();
         $f['order']->items()->create(['name'=>'Second item','product_code'=>'SECOND',
             'quantity'=>3,'unit_cents'=>2000,'line_cents'=>6000]);
-        $response=$this->get(route('admin.orders.delivery-form',$f['order']))->assertOk();
+        $response=$this->get(route('admin.orders.delivery-form',$f['order']))->assertOk()->assertSee('Print 2 copies');
         foreach (['Sample Bakery &amp; Cafe','Alex Receiver','Customer account #'.$f['customer']->id,
             '100 Customer Head Office','975 Sample Receiving Road, Unit 4','order-contact@example.test','+1 416 555 0123',
             '14 Nov 2026, 9:45 AM EST','Bullet','M2N (Zone 8)','Current catalogue cake','MMC-CAKE-18',
@@ -75,19 +75,24 @@ class OrderDeliveryDocumentsTest extends TestCase
         $this->assertStringContainsString('private',$response->headers->get('Cache-Control'));
         $dom=new \DOMDocument; @$dom->loadHTML($response->getContent()); $xpath=new \DOMXPath($dom);
         $this->assertSame(0,$xpath->query('//table[contains(@class,"doc-header")]//*[contains(text(),"GST/HST")]')->length);
-        $this->assertSame(1,$xpath->query('//footer//div[contains(@class,"doc-registration")]')->length);
-        $cells=$xpath->query('//table[contains(@class,"delivery-products")]/tbody/tr[1]/td');
-        $this->assertSame(8,$cells->length);
-        foreach ([0=>'1',2=>'MMC-CAKE-18',3=>'Current catalogue cake',4=>'10.2',5=>'1.02',6=>'120',7=>'2'] as $i=>$value) {
-            $this->assertSame($value,trim($cells->item($i)->textContent));
+        $copies = $xpath->query('//main[contains(@class,"doc-delivery-form")]');
+        $this->assertSame(2, $copies->length);
+        $this->assertSame(1, $xpath->query('//main[contains(@class,"delivery-form-next-copy")]')->length);
+        foreach ($copies as $copy) {
+            $this->assertSame(1, $xpath->query('.//footer//div[contains(@class,"doc-registration")]', $copy)->length);
+            $cells = $xpath->query('.//table[contains(@class,"delivery-products")]/tbody/tr[1]/td', $copy);
+            $this->assertSame(8, $cells->length);
+            foreach ([0=>'1',2=>'MMC-CAKE-18',3=>'Current catalogue cake',4=>'10.2',5=>'1.02',6=>'120',7=>'2'] as $i=>$value) {
+                $this->assertSame($value, trim($cells->item($i)->textContent));
+            }
+            $totalRow = './/table[contains(@class,"delivery-products")]/tbody/tr[last()][@class="delivery-quantity-total"]';
+            $this->assertSame(1, $xpath->query($totalRow.'/td[1][@colspan="6"]', $copy)->length);
+            $this->assertSame('Total Qty', trim($xpath->query($totalRow.'/th', $copy)->item(0)->textContent));
+            $this->assertSame('5', trim($xpath->query($totalRow.'/td[last()]', $copy)->item(0)->textContent));
+            $this->assertSame(10, $xpath->query('.//table[contains(@class,"handover-table")]/tbody/tr', $copy)->length);
+            $this->assertSame('CAD$', trim($xpath->query('.//table[contains(@class,"handover-table")]/tbody/tr[8]/td[6]', $copy)->item(0)->textContent));
+            $this->assertSame(1, $xpath->query('.//table[contains(@class,"handover-table")]/tbody/tr[1]/td[@rowspan="3"]', $copy)->length);
         }
-        $totalRow = '//table[contains(@class,"delivery-products")]/tbody/tr[last()][@class="delivery-quantity-total"]';
-        $this->assertSame(1, $xpath->query($totalRow.'/td[1][@colspan="6"]')->length);
-        $this->assertSame('Total Qty', trim($xpath->query($totalRow.'/th')->item(0)->textContent));
-        $this->assertSame('5', trim($xpath->query($totalRow.'/td[last()]')->item(0)->textContent));
-        $this->assertSame(10,$xpath->query('//table[contains(@class,"handover-table")]/tbody/tr')->length);
-        $this->assertSame('CAD$',trim($xpath->query('//table[contains(@class,"handover-table")]/tbody/tr[8]/td[6]')->item(0)->textContent));
-        $this->assertSame(1,$xpath->query('//table[contains(@class,"handover-table")]/tbody/tr[1]/td[@rowspan="3"]')->length);
     }
 
     public function test_envelope_keeps_order_destination_when_profile_addresses_change(): void
@@ -107,7 +112,7 @@ class OrderDeliveryDocumentsTest extends TestCase
         $tables=['orders','order_items','customer_invoices','order_events','order_settlements','email_history','inventory_movements'];
         $snapshot=fn()=>collect($tables)->mapWithKeys(fn($table)=>[$table=>DB::table($table)->orderBy('id')->get()->toJson()])->all();
         $before=$snapshot();
-        foreach (['delivery-print'=>[684,297],'delivery-form'=>[595.28,841.89]] as $kind=>$size) {
+        foreach (['delivery-print'=>[684,297,1],'delivery-form'=>[595.28,841.89,2]] as $kind=>$size) {
             $response=$this->get(route('admin.orders.'.$kind,[$order,'download'=>1]))->assertOk()->assertHeader('Content-Type','application/pdf');
             $bytes=$response->getContent();
             $this->assertStringStartsWith('%PDF-',$bytes);
@@ -115,7 +120,7 @@ class OrderDeliveryDocumentsTest extends TestCase
             $this->assertSame(1,preg_match('/\/MediaBox\s*\[\s*0(?:\.0+)?\s+0(?:\.0+)?\s+([\d.]+)\s+([\d.]+)/',$bytes,$box));
             $this->assertEqualsWithDelta($size[0],(float)$box[1],0.1);
             $this->assertEqualsWithDelta($size[1],(float)$box[2],0.1);
-            $this->assertSame(1,preg_match_all('/\/Type\s*\/Page\b/',$bytes));
+            $this->assertSame($size[2],preg_match_all('/\/Type\s*\/Page\b/',$bytes));
         }
         $this->assertSame($before,$snapshot());
     }
@@ -159,16 +164,21 @@ class OrderDeliveryDocumentsTest extends TestCase
         for ($i=2;$i<=30;$i++) $order->items()->create(['product_id'=>$f['product']->id,'name'=>'Delivery item '.$i,
             'product_code'=>'ITEM-'.$i,'quantity'=>3,'unit_cents'=>99999,'line_cents'=>299997]);
         $html=$this->get(route('admin.orders.delivery-form',$order))->assertOk()->assertSee('data:image/jpeg;base64,',false)->getContent();
-        $this->assertSame(1,substr_count($html,'<h2>Delivery Order Handover Form</h2>'));
-        $this->assertLessThan(strpos($html,'<h2>Delivery Order Handover Form</h2>'),strpos($html,'ITEM-30'));
         $dom=new \DOMDocument; @$dom->loadHTML($html); $xpath=new \DOMXPath($dom);
-        $productRows = '//table[contains(@class,"delivery-products")]/tbody/tr[not(th)]';
-        $this->assertSame(30, $xpath->query($productRows)->length);
-        $this->assertSame('30', trim($xpath->query($productRows.'[last()]/td[1]')->item(0)->textContent));
-        $this->assertSame('89', trim($xpath->query('//tr[@class="delivery-quantity-total"]/td[last()]')->item(0)->textContent));
+        $copies = $xpath->query('//main[contains(@class,"doc-delivery-form")]');
+        $this->assertSame(2, $copies->length);
+        foreach ($copies as $copy) {
+            $productRows = './/table[contains(@class,"delivery-products")]/tbody/tr[not(th)]';
+            $this->assertSame(30, $xpath->query($productRows, $copy)->length);
+            $this->assertSame('30', trim($xpath->query($productRows.'[last()]/td[1]', $copy)->item(0)->textContent));
+            $this->assertSame('ITEM-30', trim($xpath->query($productRows.'[last()]/td[3]', $copy)->item(0)->textContent));
+            $this->assertSame('89', trim($xpath->query('.//tr[@class="delivery-quantity-total"]/td[last()]', $copy)->item(0)->textContent));
+            $handover = './div[@class="delivery-completion"][preceding-sibling::table[contains(@class,"delivery-products")]]/section[@class="handover"]';
+            $this->assertSame(1, $xpath->query($handover, $copy)->length);
+        }
         $this->assertStringNotContainsString('999.99',$html);
         $pdf=$this->get(route('admin.orders.delivery-form',[$order,'download'=>1]))->assertOk();
-        $this->assertGreaterThan(1,preg_match_all('/\/Type\s*\/Page\b/',$pdf->getContent()));
+        $this->assertSame(6,preg_match_all('/\/Type\s*\/Page\b/',$pdf->getContent()));
     }
 
     public function test_pickup_guests_missing_products_and_escaping_are_supported(): void
@@ -185,8 +195,11 @@ class OrderDeliveryDocumentsTest extends TestCase
         $html=$this->get(route('admin.orders.delivery-form',$order))->assertSee('Saved order cake')->assertSee('MMC-CAKE-18')
             ->assertSee('Pickup Order Handover Form')->assertSee('Received by')->assertDontSee('Payment received')->assertDontSee('Payment handed over')->getContent();
         $dom=new \DOMDocument; @$dom->loadHTML($html); $xpath=new \DOMXPath($dom);
-        $this->assertSame(4,$xpath->query('//table[contains(@class,"handover-table")]/tbody/tr')->length);
+        $this->assertSame(2, $xpath->query('//table[contains(@class,"handover-table")]')->length);
+        $this->assertSame(8,$xpath->query('//table[contains(@class,"handover-table")]/tbody/tr')->length);
         foreach ([5,6,7] as $column) $this->assertSame('—',trim($xpath->query('//table[contains(@class,"delivery-products")]/tbody/tr/td['.$column.']')->item(0)->textContent));
+        $pdf=$this->get(route('admin.orders.delivery-form',[$order,'download'=>1]))->assertOk();
+        $this->assertSame(2,preg_match_all('/\/Type\s*\/Page\b/',$pdf->getContent()));
     }
 
     public function test_carton_data_is_not_invented_from_pack_or_unpublished_pricing_inputs(): void

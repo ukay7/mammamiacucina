@@ -70,13 +70,26 @@ class HelcimGateway
 
     public function createInvoiceCheckout(InvoicePayment $payment): array
     {
-        return $this->initialize($payment->mode, $payment->amount_cents, [
-            'invoiceNumber' => $payment->provider_invoice, 'contactName' => $payment->customer->name,
-            'lineItems' => $payment->allocations->map(fn ($line) => [
-                'description' => 'Outstanding balance for '.$line->invoice, 'quantity' => 1,
+        $allocations = $payment->allocations;
+        $lines = $allocations->count() <= 20
+            ? $allocations->map(fn ($line) => [
+                'sku' => $line->invoice, 'description' => 'Outstanding balance for '.$line->invoice, 'quantity' => 1,
                 'price' => $line->amount_cents / 100, 'total' => $line->amount_cents / 100,
-            ])->all(),
+            ])->all()
+            : [[
+                'sku' => 'MMC-INVOICE-BALANCE', 'description' => 'Outstanding balance for '.$allocations->count().' invoices',
+                'quantity' => 1, 'price' => $payment->amount_cents / 100, 'total' => $payment->amount_cents / 100,
+            ]];
+        $checkout = $this->initialize($payment->mode, $payment->amount_cents, [
+            'invoiceNumber' => $payment->provider_invoice, 'contactName' => $payment->customer->name,
+            'lineItems' => $lines,
         ]);
+        // The modal SDK rejects checkout tokens of any other length.
+        if (strlen($checkout['checkoutToken']) !== 22) {
+            throw new RuntimeException('Helcim returned an unusable invoice checkout token.');
+        }
+
+        return $checkout;
     }
 
     private function initialize(string $mode, int $amount, array $invoice): array

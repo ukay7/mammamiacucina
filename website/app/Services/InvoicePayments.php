@@ -99,7 +99,7 @@ class InvoicePayments
         return $payment;
     }
 
-    public function sync(InvoicePayment $payment): InvoicePayment
+    public function sync(InvoicePayment $payment, ?array $confirmedPurchase = null): InvoicePayment
     {
         if (in_array($payment->status, ['refunded', 'init_failed'], true)) return $payment;
         $payment->update(['last_checked_at' => now()]);
@@ -107,10 +107,21 @@ class InvoicePayments
             ->filter(fn ($row) => ($row['status'] ?? '') === 'APPROVED');
         $matches = $approved->where('type', 'purchase');
         $refunds = $approved->where('type', 'refund');
-        if ($refunds->isNotEmpty() && $matches->count() === 1) {
-            return $this->reviewRefunds($payment, $matches->first(), $refunds->all());
+        if ($matches->count() === 1) {
+            $id = (string) ($matches->first()['transactionId'] ?? '');
+            if ($confirmedPurchase !== null && (string) ($confirmedPurchase['transactionId'] ?? '') !== $id) {
+                return $payment->fresh();
+            }
+
+            // The list identifies a candidate. Use the individual transaction to verify settlement.
+            $purchase = $confirmedPurchase ?? $this->helcim->transaction($payment->mode, $id);
+            if (($purchase['invoiceNumber'] ?? '') === $payment->provider_invoice
+                && ($purchase['status'] ?? '') === 'APPROVED' && ($purchase['type'] ?? '') === 'purchase') {
+                return $refunds->isNotEmpty()
+                    ? $this->reviewRefunds($payment, $purchase, $refunds->all())
+                    : $this->verified($payment, $purchase);
+            }
         }
-        if ($matches->count() === 1) return $this->verified($payment, $matches->first());
 
         return DB::transaction(function () use ($payment, $matches) {
             $payment = InvoicePayment::lockForUpdate()->findOrFail($payment->id);
