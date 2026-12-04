@@ -1,5 +1,5 @@
 @extends('admin.layout')
-@section('title','Quick Sale / POS')
+@section('title','Order Processing')
 @section('content')
 <link rel="stylesheet" href="{{ asset('admin-assets/pos.css') }}?v={{ filemtime(public_path('admin-assets/pos.css')) }}">
 <link rel="stylesheet" href="{{ asset('admin-assets/pos-products.css') }}?v={{ filemtime(public_path('admin-assets/pos-products.css')) }}">

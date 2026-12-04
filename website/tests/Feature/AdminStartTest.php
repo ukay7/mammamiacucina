@@ -45,7 +45,7 @@ class AdminStartTest extends TestCase
             $this->assertSame(route($module['route']), $cards->item($i)->getAttribute('href'));
             $this->assertStringContainsString($module['label'], $cards->item($i)->textContent);
         }
-        foreach (['Quick Sale', 'Reports', 'Customer Management'] as $i=>$label) {
+        foreach (['Order Processing', 'Reports', 'Customer Management'] as $i=>$label) {
             $this->assertStringContainsString($label, $cards->item($i)->textContent);
         }
         $this->get(route('admin.dashboard'))->assertOk();

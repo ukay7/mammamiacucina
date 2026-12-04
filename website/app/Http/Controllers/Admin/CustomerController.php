@@ -2,6 +2,7 @@
 namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
+use App\Services\AdminNavigation;
 use Illuminate\Http\Request;
 class CustomerController extends Controller {
  public function create(){return view('admin.customers.create');}
@@ -63,7 +64,7 @@ class CustomerController extends Controller {
   });
   return back()->with('status','Business account approved. Business pricing and dashboard access are available after email verification.');
  }
- public function show(Customer $customer){
+ public function show(Request $request, Customer $customer){
   $customer->load('user')->loadCount('orders');
   $orders=$customer->orders()->orderByDesc('ordered_at')->orderByDesc('id')->paginate(20);
   request()->validate(['invoice_search'=>'nullable|string|max:100','payment_search'=>'nullable|string|max:100','payment_method'=>'nullable|in:cash,cheque,etransfer,card,credit,paypal']);
@@ -78,7 +79,16 @@ class CustomerController extends Controller {
   $accountRefunds=auth()->user()->isSuper()?\App\Models\CustomerRefund::summary()->with('lines','order:id,number','author')->where('customer_id',$customer->id)->latest('id')->paginate(10,['*'],'refunds_page')->withQueryString():null;
   $aging=app(\App\Services\ReceivableAging::class)->report($customer->id);
   $balances['receivables']=$aging['totals']['total'];
-  return view('admin.customers.show',compact('customer','orders','latestOrder','notes','invoices','paymentOrders','balances','accountReceipts','accountRefunds','documents','aging'));
+  $viewer = $request->user();
+  $canManageQuotations = $viewer->hasAdminPermission('quotations.manage');
+  $canViewQuotations = ($canManageQuotations || $viewer->hasAdminPermission('quotations.view'))
+      && AdminNavigation::allowed($viewer, AdminNavigation::nodes()['access.admin.quotations.index']);
+  $quotations = $canViewQuotations
+      ? $customer->quotations()->latest('id')->paginate(20, ['id', 'created_at', 'due_date', 'total_cents'], 'quotations_page')
+      : null;
+  $activeTab = $canViewQuotations && $request->query('tab') === 'quotations' ? 'quotations' : 'details';
+
+  return view('admin.customers.show',compact('customer','orders','latestOrder','notes','invoices','paymentOrders','balances','accountReceipts','accountRefunds','documents','aging','quotations','canManageQuotations','activeTab'));
  }
  public function storeNote(Request $request,Customer $customer){
   $data=$request->validate(['body'=>'required|string|max:5000']);

@@ -27,7 +27,7 @@
 @if(auth()->user()->hasAdminPermission('credit-applications.manage') && \App\Services\AdminNavigation::allowed(auth()->user(), \App\Services\AdminNavigation::nodes()['access.admin.credit-applications.index']))
 <a class="btn btn-outline-primary" href="{{ route('admin.credit-applications.index', ['customer_id' => $customer->id]) }}">Credit Applications</a>
 @endif
-@if(auth()->user()->hasAdminPermission('pos.manage'))<a class="btn btn-primary" href="{{ route('admin.pos.index',['customer_id'=>$customer->id]) }}"><i class="fas fa-plus mr-1" aria-hidden="true"></i>Quick Sale / New Order</a>@endif
+@if(auth()->user()->hasAdminPermission('pos.manage'))<a class="btn btn-primary" href="{{ route('admin.pos.index',['customer_id'=>$customer->id]) }}"><i class="fas fa-plus mr-1" aria-hidden="true"></i>Order Processing</a>@endif
 @if(auth()->user()->hasAdminPermission('customers.manage'))
 <button class="btn btn-outline-primary" type="button" data-toggle="modal" data-target="#customer-note-modal"><i class="fas fa-sticky-note mr-1" aria-hidden="true"></i>Add Note</button>
 @endif
@@ -49,14 +49,15 @@
 
 <section class="panel customer-tab-panel">
 <ul class="nav nav-tabs" role="tablist" aria-label="Customer account sections">
-@foreach(['details'=>'Customer Details','orders'=>'Orders','invoices'=>'Invoices','aging'=>'A/R Aging','payments'=>'Payments & Cheques','refunds'=>'Refunds','documents'=>'Documents','settings'=>'Manager Settings','discounts'=>'Discounts'] as $key=>$label)
+@foreach(['details'=>'Customer Details','orders'=>'Orders','invoices'=>'Invoices','quotations'=>'Quotations','aging'=>'A/R Aging','payments'=>'Payments & Cheques','refunds'=>'Refunds','documents'=>'Documents','settings'=>'Manager Settings','discounts'=>'Discounts'] as $key=>$label)
+@continue($key==='quotations' && $quotations===null)
 @continue($key==='refunds' && !auth()->user()->isSuper())
 @continue(in_array($key,['settings','discounts']) && !auth()->user()->hasAdminPermission('customers.manage'))
-<li class="nav-item"><a class="nav-link {{ $key==='details'?'active':'' }}" id="customer-tab-{{ $key }}" href="#customer-{{ $key }}" data-toggle="tab" role="tab" aria-controls="customer-{{ $key }}" aria-selected="{{ $key==='details'?'true':'false' }}">{{ $label }}</a></li>
+<li class="nav-item"><a class="nav-link {{ $key===$activeTab?'active':'' }}" id="customer-tab-{{ $key }}" href="#customer-{{ $key }}" data-toggle="tab" role="tab" aria-controls="customer-{{ $key }}" aria-selected="{{ $key===$activeTab?'true':'false' }}">{{ $label }}</a></li>
 @endforeach
 </ul>
 <div class="tab-content panel-content">
-<div class="tab-pane fade show active" id="customer-details" role="tabpanel" aria-labelledby="customer-tab-details">
+<div @class(['tab-pane fade', 'show active' => $activeTab === 'details']) id="customer-details" role="tabpanel" aria-labelledby="customer-tab-details">
 @if(auth()->user()->hasAdminPermission('customers.manage'))
 @include('admin.customers.account-editor')
 @else
@@ -73,6 +74,9 @@
 @forelse($orders as $order)<tr><td>{{ $order->number }}</td><td>{{ \App\Support\BusinessTime::format($order->ordered_at,'d M Y H:i T') }}</td><td>{{ $order->order_channel_label }}</td><td>{{ $order->status_label }}</td><td>{{ $order->payment_status_label }}</td><td>{{ $order->final_total_cents===null?'Pending':number_format($order->final_total_cents/100,2) }}</td><td><a class="btn btn-outline-primary btn-sm" href="{{ route('admin.orders.show',$order) }}" title="View order" aria-label="View order"><i class="fas fa-eye" aria-hidden="true"></i></a></td></tr>@empty<tr><td colspan="7">No orders placed yet.</td></tr>@endforelse
 </tbody></table></div><p>Showing {{ $orders->firstItem() ?? 0 }}–{{ $orders->lastItem() ?? 0 }} of {{ $orders->total() }} orders</p>{{ $orders->withQueryString()->fragment('customer-orders')->links() }}</div>
 @include('admin.customers.financial-tabs')
+@if($quotations !== null)
+@include('admin.customers.quotations-tab')
+@endif
 <div class="tab-pane fade" id="customer-aging" role="tabpanel" aria-labelledby="customer-tab-aging">
     <h3>Accounts Receivable Aging</h3>
     @include('admin.reports.receivable-aging-table', ['profile' => true])

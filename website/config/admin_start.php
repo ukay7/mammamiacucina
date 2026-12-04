@@ -5,7 +5,7 @@ $module = static fn ($label, $route, $icon, $description) => compact('label', 'r
 
 return [
     'Sales & customers' => [
-        $module('Quick Sale', 'admin.pos.index', 'cash-register', 'Create a sale or place a new order.'),
+        $module('Order Processing', 'admin.pos.index', 'cash-register', 'Create a sale or place a new order.'),
         $module('Reports', 'admin.reports.index', 'chart-bar', 'Review sales, payments and business activity.'),
         $module('Customer Management', 'admin.customers.index', 'users', 'Open customer accounts, payments and refunds.'),
         $module('Order Management', 'admin.orders.index', 'shopping-cart', 'Track orders, packing and delivery.'),

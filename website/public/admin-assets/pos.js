@@ -129,6 +129,7 @@
     }
     const customerSelect=$('#pos-customer'), customerPicker=$('#pos-customer-picker'), customerToggle=$('#pos-customer-toggle');
     const customerSearch=$('#pos-customer-search'), customerMenu=$('#pos-customer-menu'), customerOptions=$('#pos-customer-options');
+    const confirmCustomer=$('#confirm-customer');
     let customerMatches=[], activeCustomer=-1;
     const normalizeCustomer=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase();
     function customerLabel(container,option){
@@ -183,10 +184,11 @@
         customerToggle.setAttribute('aria-expanded','true');customerSearch.setAttribute('aria-expanded','true');customerSearch.focus();
         highlightCustomer(activeCustomer,true);
     }
-    function chooseCustomer(value){
+    function chooseCustomer(value, focusConfirmation=false){
         if(customerSelect.disabled)return;
-        const changed=customerSelect.value!==value;customerSelect.value=value;syncCustomerPicker();closeCustomerPicker(true);
+        const changed=customerSelect.value!==value;customerSelect.value=value;syncCustomerPicker();closeCustomerPicker(!focusConfirmation);
         if(changed)customerSelect.dispatchEvent(new Event('change',{bubbles:true}));
+        if(focusConfirmation)confirmCustomer.focus();
     }
     customerToggle.addEventListener('click',()=>customerMenu.hidden?openCustomerPicker():closeCustomerPicker());
     customerToggle.addEventListener('keydown',event=>{
@@ -199,8 +201,12 @@
             event.preventDefault();if(!customerMatches.length)return;
             highlightCustomer((activeCustomer+(event.key==='ArrowDown'?1:-1)+customerMatches.length)%customerMatches.length,true);
         }else if(event.key==='Enter'){
-            event.preventDefault();if(activeCustomer>=0)chooseCustomer(customerMatches[activeCustomer].value);
+            event.preventDefault();
+            if(!event.repeat&&activeCustomer>=0)chooseCustomer(customerMatches[activeCustomer].value,true);
         }
+    });
+    confirmCustomer.addEventListener('keydown',event=>{
+        if(event.key==='Enter'&&event.repeat)event.preventDefault();
     });
     customerOptions.addEventListener('click',event=>{const row=event.target.closest('[data-value]');if(row)chooseCustomer(row.dataset.value);});
     $('#pos-add-customer').addEventListener('click',()=>chooseCustomer('new'));
@@ -219,14 +225,14 @@
         $('#pos-new-customer').querySelectorAll('input,select,textarea').forEach(el=>el.disabled=!isNew);
         customerForm.elements.first_name.required=isNew;customerForm.elements.email.required=isNew;customerForm.elements.phone.required=isNew;
         customerForm.elements.account_type.dispatchEvent(new Event('change'));
-        $('#confirm-customer').textContent=isNew?'Create & select customer':'Use selected customer';
+        confirmCustomer.textContent=isNew?'Create & select customer':'Use selected customer';
         $('#pos-customer-summary').textContent='Confirm customer to load the correct prices.';
     });
     customerForm.onsubmit=async event=>{
-        event.preventDefault();if(draftBusy||submitting||checkout.open||frozenPayload)return;
-        const select=$('#pos-customer');if(!select.value){feedback('Select a customer first.',true);return;}
+        event.preventDefault();if(confirmingCustomer||draftBusy||submitting||checkout.open||frozenPayload)return;
+        const select=customerSelect;if(!select.value){feedback('Select a customer first.',true);return;}
         confirmingCustomer=true;
-        const button=$('#confirm-customer');button.disabled=true;select.disabled=true;customerToggle.disabled=true;customerSearch.disabled=true;closeCustomerPicker();customerGate(false);
+        confirmCustomer.disabled=true;select.disabled=true;customerToggle.disabled=true;customerSearch.disabled=true;closeCustomerPicker();customerGate(false);
         try{
             if(select.value==='new'){
                 const result=await request(app.dataset.customerStore,Object.fromEntries(new FormData(customerForm)));
@@ -262,12 +268,12 @@
             summary.textContent=customerBusinessPrefix(profile)+profile.name;
             window.mmcBusinessCustomerIcon.append(summary,profile.account_type);
             summary.append(document.createTextNode(' · '+(profile.account_type==='business'?'Business':'Individual')+' pricing'+(cart.size?' · Cart prices updated':'')));
-            $('#confirm-customer').textContent='Customer selected';
+            confirmCustomer.textContent='Customer selected';
             products.show(data);renderCart();$('#product-search').focus();
             loadCustomerInsights();
             feedback('Customer selected. Search and scans now use '+profile.account_type+' prices.');
         }catch(error){feedback(error.message,true);$('#pos-customer-summary').textContent=error.message;}
-        finally{confirmingCustomer=false;button.disabled=false;select.disabled=false;customerToggle.disabled=false;customerSearch.disabled=false;drafts?.refreshButtons();}
+        finally{confirmingCustomer=false;confirmCustomer.disabled=false;select.disabled=false;customerToggle.disabled=false;customerSearch.disabled=false;drafts?.refreshButtons();}
     };
     const items = (includeAdjustments=true) => Array.from(cart.values()).map(line => {
         const item={id:line.id,quantity:line.quantity};
@@ -649,7 +655,8 @@
     document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCamera();});
     customerGate(false);$('#pos-new-customer').querySelectorAll('input,select,textarea').forEach(el=>el.disabled=true);renderCart();
     const requestedCustomer=new URLSearchParams(location.search).get('customer_id');
-    if(requestedCustomer && [...$('#pos-customer').options].some(option=>option.value===requestedCustomer)){
-        $('#pos-customer').value=requestedCustomer;$('#pos-customer').dispatchEvent(new Event('change'));
-    }
+    if(requestedCustomer && [...customerSelect.options].some(option=>option.value===requestedCustomer && option.dataset.profile)){
+        customerSelect.value=requestedCustomer;customerSelect.dispatchEvent(new Event('change',{bubbles:true}));
+        confirmCustomer.focus();
+    }else if(!customerSelect.value)openCustomerPicker();
 })();

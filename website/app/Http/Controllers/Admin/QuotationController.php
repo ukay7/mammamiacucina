@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\GeneralSetting;
 use App\Models\Product;
 use App\Models\Quotation;
+use App\Services\AdminNavigation;
 use App\Services\ProductColumns;
 use App\Services\QuotationProducts;
 use Illuminate\Http\Request;
@@ -25,9 +26,15 @@ class QuotationController extends Controller
         return view('admin.quotations.index', compact('quotations', 'search'));
     }
 
-    public function create()
+    public function create(Request $request)
     {
-        return $this->form(new Quotation);
+        $profileCustomerId = null;
+        if ($request->has('customer_id') && $this->canAccessCustomerProfiles($request)) {
+            $context = $request->validate(['customer_id' => 'required|integer|exists:customers,id']);
+            $profileCustomerId = (int) $context['customer_id'];
+        }
+
+        return $this->form(new Quotation(['customer_id' => $profileCustomerId]), $profileCustomerId);
     }
 
     public function edit(Quotation $quotation)
@@ -81,7 +88,7 @@ class QuotationController extends Controller
         return $customer->only(['id', 'account_type', 'name', 'email', 'phone', 'address', 'city', 'province', 'postal_code', 'country', 'website', 'business_name', 'business_bin']);
     }
 
-    private function form(Quotation $quotation)
+    private function form(Quotation $quotation, ?int $profileCustomerId = null)
     {
         $customers = $this->customers();
         $products = Product::with(['category', 'categories', 'pricingDraft', 'media'])->withCount('documents')->where(function ($q) use ($quotation) {
@@ -94,7 +101,7 @@ class QuotationController extends Controller
         $columnPresets = app(ProductColumns::class)->presets();
         $tax = GeneralSetting::find(1)?->tax_basis_points ?? 0;
 
-        return view('admin.quotations.form', compact('quotation', 'customers', 'products', 'tax', 'columnLabels', 'columnPresets'));
+        return view('admin.quotations.form', compact('quotation', 'customers', 'products', 'tax', 'columnLabels', 'columnPresets', 'profileCustomerId'));
     }
 
     public static function cents($v): int
@@ -170,9 +177,24 @@ class QuotationController extends Controller
 
     public function store(Request $r)
     {
+        $context = $r->validate(['profile_customer_id' => 'nullable|integer']);
         $q = DB::transaction(fn () => Quotation::create($this->data($r) + ['created_by' => $r->user()->id]));
 
+        if (isset($context['profile_customer_id']) && (int) $context['profile_customer_id'] === (int) $q->customer_id
+            && $this->canAccessCustomerProfiles($r)) {
+            return redirect()->route('admin.customers.show', ['customer' => $q->customer_id, 'tab' => 'quotations'])
+                ->with('status', 'Quotation created.');
+        }
+
         return redirect()->route('admin.quotations.show', $q)->with('status', 'Quotation created.');
+    }
+
+    private function canAccessCustomerProfiles(Request $request): bool
+    {
+        $user = $request->user();
+
+        return $user->hasAdminPermission('orders.view')
+            && AdminNavigation::allowed($user, AdminNavigation::nodes()['access.admin.customers.index']);
     }
 
     public function update(Request $r, Quotation $quotation)

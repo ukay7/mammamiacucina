@@ -15,7 +15,7 @@ $sidebarGroups = [
 ];
 @endphp
 @if(auth()->user()->hasAdminPermission('pos.manage'))
-<li class="{{ request()->routeIs('admin.pos.*')?'active':'' }}"><a href="{{ route('admin.pos.index') }}"><i class="fas fa-cash-register" aria-hidden="true"></i><span>Quick Sale / POS</span></a></li>
+<li class="{{ request()->routeIs('admin.pos.*')?'active':'' }}"><a href="{{ route('admin.pos.index') }}"><i class="fas fa-cash-register" aria-hidden="true"></i><span>Order Processing</span></a></li>
 @endif
 @foreach($sidebarGroups as [$groupTitle,$groupIcon,$groupItems])
 @php

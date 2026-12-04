@@ -8,7 +8,7 @@ return [
         $link('dashboard.view', 'admin.dashboard', 'admin.dashboard', 'Dashboard', 'chart-bar'),
     ],
     'Sales & Orders' => [
-        $link('pos.manage', 'admin.pos.index', 'admin.pos.*', 'Quick Sale / POS', 'cash-register'),
+        $link('pos.manage', 'admin.pos.index', 'admin.pos.*', 'Order Processing', 'cash-register'),
         $group('Order Management', 'shopping-cart', [
             $link('orders.view|warehouse.pack', 'admin.orders.index', 'admin.orders.*', 'Pending Orders', 'shopping-cart'),
             $link('orders.view|warehouse.pack', 'admin.orders.completed', 'admin.orders.completed', 'Completed Orders', 'check-circle'),
@@ -67,6 +67,7 @@ return [
         $link('settings.manage', 'admin.theme.edit', 'admin.theme.*', 'Theme Settings', 'palette'),
     ],
     'Administration' => [
+        ['super_only'=>true] + $link('', 'admin.password-vault.index', 'admin.password-vault.*', 'Password Vault', 'lock'),
         $link('warehouses.view', 'admin.warehouses.index', 'admin.warehouses.*', 'Warehouses & Locations', 'building'),
         $link('settings.manage', 'admin.settings.general', 'admin.settings.*', 'General Settings', 'cog'),
         $link('settings.manage', 'admin.delivery.index', 'admin.delivery.*', 'Delivery Rates', 'truck'),

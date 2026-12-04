@@ -19,7 +19,7 @@ class DynamicStaffAccessTest extends TestCase
     public function test_custom_packing_role_can_use_other_selected_modules(): void
     {
         $user=$this->staff(['warehouse.pack','access.admin.orders.index','access.admin.notes.index','access.admin.pos.index']);
-        $this->actingAs($user)->get('/admin/notes')->assertOk()->assertSee('Quick Sale / POS')->assertSee('Pending Orders')->assertDontSee('Completed Orders')->assertDontSee('Reporting Centre');
+        $this->actingAs($user)->get('/admin/notes')->assertOk()->assertSee('Order Processing')->assertSee('Pending Orders')->assertDontSee('Completed Orders')->assertDontSee('Reporting Centre');
         $this->get('/admin/pos')->assertOk();
         $this->get('/admin/orders')->assertOk();
         $this->get('/admin/orders/completed')->assertForbidden();

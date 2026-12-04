@@ -20,8 +20,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(append: [\App\Http\Middleware\DeletedOrderReadOnly::class]);
         $middleware->validateCsrfTokens(except: ['payments/webhooks/stripe', 'payments/webhooks/paypal', 'payments/card-events']);
+        $middleware->trimStrings(except: ['vault_admin_password', 'vault_passphrase', 'vault_passphrase_confirmation', 'vault_password', 'vault_notes']);
         $middleware->redirectGuestsTo(fn () => route('admin.login'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['credentials','api_key','webhook_secret','signature','review_token']);
+        $exceptions->dontFlash(['credentials','api_key','webhook_secret','signature','review_token',
+            'vault_admin_password','vault_passphrase','vault_passphrase_confirmation','vault_title','vault_login','vault_password','vault_url','vault_notes']);
     })->create();

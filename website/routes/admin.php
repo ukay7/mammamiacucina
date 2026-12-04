@@ -15,18 +15,33 @@ use App\Http\Controllers\Admin\WarehouseController;
 use App\Http\Controllers\Admin\StockCountController;
 use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\Admin\PaymentReportController;
+use App\Http\Controllers\Admin\PasswordVaultController;
 use App\Http\Controllers\Admin\PosController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\ProductImportController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Middleware\AdminAccess;
+use App\Http\Middleware\PasswordVaultHeaders;
+use App\Http\Middleware\SuperAdminOnly;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('admin')->name('admin.')->group(function () {
     Route::get('/login', [AuthController::class, 'create'])->name('login');
     Route::post('/login', [AuthController::class, 'store'])->middleware('throttle:10,1')->name('login.store');
     Route::middleware(['auth', 'auth.session', AdminAccess::class])->group(function () {
+        Route::middleware([SuperAdminOnly::class, PasswordVaultHeaders::class])->prefix('password-vault')->name('password-vault.')->group(function () {
+            Route::get('/', [PasswordVaultController::class, 'index'])->name('index');
+            Route::post('/setup', [PasswordVaultController::class, 'setup'])->middleware('throttle:6,10,password-vault-unlock')->block(10, 10)->name('setup');
+            Route::post('/unlock', [PasswordVaultController::class, 'unlock'])->middleware('throttle:6,10,password-vault-unlock')->block(10, 10)->name('unlock');
+            Route::post('/lock', [PasswordVaultController::class, 'lock'])->block(10, 10)->name('lock');
+            Route::get('/entries/create', [PasswordVaultController::class, 'create'])->name('create');
+            Route::post('/entries', [PasswordVaultController::class, 'store'])->name('store');
+            Route::get('/entries/{entry}/edit', [PasswordVaultController::class, 'edit'])->whereUuid('entry')->name('edit');
+            Route::patch('/entries/{entry}', [PasswordVaultController::class, 'update'])->whereUuid('entry')->name('update');
+            Route::post('/entries/{entry}/reveal', [PasswordVaultController::class, 'reveal'])->whereUuid('entry')->block(10, 10)->name('reveal');
+            Route::delete('/entries/{entry}', [PasswordVaultController::class, 'destroy'])->whereUuid('entry')->name('destroy');
+        });
         Route::middleware(AdminAccess::class.':settings.manage')->prefix('content/{kind}')->where(['kind'=>'policies|departments|jobs'])->name('content.')->group(function(){
             Route::get('/',[\App\Http\Controllers\Admin\ContentController::class,'index'])->name('index');
             Route::put('/page-settings',[\App\Http\Controllers\Admin\ContentController::class,'page'])->name('page');
