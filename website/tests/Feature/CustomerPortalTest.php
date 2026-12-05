@@ -43,7 +43,9 @@ class CustomerPortalTest extends TestCase
         $this->get(route('customer.orders', ['to' => $date]))->assertOk()->assertDontSee($open->number);
         $this->get(route('customer.invoices'))->assertOk()->assertSee('14 days outstanding')->assertSee('14 days overdue')->assertDontSee($other->label);
         $this->get(route('customer.documents.file', ['invoice', $other->id]))->assertNotFound();
-        $this->get(route('customer.receipts'))->assertOk()->assertSee('Payment receipt');
+        $this->get(route('customer.receipts'))->assertRedirect(route('customer.documents'));
+        $this->get(route('customer.documents.file', ['initial-payment', $paid->order_id]))->assertNotFound();
+        $this->get(route('customer.documents'))->assertOk()->assertDontSee('Payment receipt');
     }
 
     public function test_credit_warning_uses_the_allowance_and_the_statement_is_a_private_pdf(): void
@@ -194,9 +196,10 @@ class CustomerPortalTest extends TestCase
         $customer = $buyer->customerRecord();
         $phone = $buyer->phone ?: '5550100';
         $this->actingAs($buyer)->put(route('customer.profile.update'), ['name' => $buyer->name, 'phone' => $phone, 'city' => 'Toronto'])
-            ->assertSessionHasNoErrors();
+            ->assertForbidden();
+        app(\App\Services\CustomerProfileChanges::class)->submit($buyer, $customer, ['name' => $buyer->name, 'phone' => $phone, 'city' => 'Toronto']);
         $change = $customer->profileRequests()->sole();
-        $this->put(route('customer.profile.update'), ['name' => 'Second request', 'phone' => $phone])->assertSessionHasErrors('profile');
+        $this->put(route('customer.profile.update'), ['name' => 'Second request', 'phone' => $phone])->assertForbidden();
         $customer->update(['city' => 'Markham']);
         $this->actingAs($this->admin())->patch(route('admin.profile-requests.review', $change), ['status' => 'approved'])->assertSessionHasErrors('decision');
         $this->assertSame('Markham', $customer->fresh()->city);
@@ -256,9 +259,12 @@ class CustomerPortalTest extends TestCase
         $this->assertSame(0, $second->order->fresh()->balance_cents);
         $this->assertSame(32000, $untouched->order->fresh()->balance_cents);
         $event = $payment->fresh()->receipt->events()->sole();
-        $this->get(route('customer.documents.file', ['account-receipt', $event->id]))->assertOk()
+        $this->get(route('customer.documents.file', ['account-receipt', $event->id]))->assertNotFound();
+        $this->actingAs($this->admin());
+        $document = ['customer' => $buyer->customerRecord(), 'kind' => 'account-receipt', 'document' => $event->id];
+        $this->get(route('admin.customers.documents.file', $document))->assertOk()
             ->assertSee($first->label)->assertSee($second->label)->assertSee('Card (Helcim)')->assertDontSee($untouched->label);
-        $this->get(route('customer.documents.file', ['account-receipt', $event->id, 'download' => 1]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get(route('admin.customers.documents.file', $document + ['download' => 1]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertSame(['selected', 'ready', 'paid'], $payment->events()->pluck('action')->all());
     }
 

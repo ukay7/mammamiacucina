@@ -26,15 +26,13 @@ class CheckoutReview
         }
 
         $settings = GeneralSetting::findOrFail(1);
-        $charges = ['delivery' => $settings->delivery_cents, 'tax' => $settings->taxFor($cart['total']), 'rate' => $settings->tax_basis_points];
+        $charges = [
+            'delivery' => $settings->delivery_cents, 'tax' => $settings->taxFor($cart['total']), 'rate' => $settings->tax_basis_points,
+            'delivery_tax' => $settings->deliveryTaxFor($settings->delivery_cents), 'delivery_tax_rate' => $settings->delivery_tax_basis_points,
+        ];
         $token = (string) Str::uuid();
         session([
-            'checkout_charges' => [
-                'delivery' => $settings->delivery_cents,
-                'rate' => $settings->tax_basis_points,
-                'matrix' => (bool) $settings->matrix_delivery_enabled,
-                'pickup_address' => $settings->pickup_address,
-            ],
+            'checkout_charges' => self::chargesSnapshot($settings),
             'checkout_terms_revision' => $customer->commercial_revision,
             'checkout_token' => $token,
             'checkout_quote' => $quote,
@@ -43,5 +41,16 @@ class CheckoutReview
         ]);
 
         return compact('cart', 'token', 'charges', 'profile', 'settings', 'customer');
+    }
+
+    public static function chargesSnapshot(GeneralSetting $settings): array
+    {
+        return [
+            'delivery' => $settings->delivery_cents,
+            'rate' => $settings->tax_basis_points,
+            'delivery_tax_rate' => $settings->delivery_tax_basis_points,
+            'matrix' => (bool) $settings->matrix_delivery_enabled,
+            'pickup_address' => $settings->pickup_address,
+        ];
     }
 }

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\CustomerDocuments;
 use App\Services\CustomerInvoicing;
 use App\Services\ReceivableAging;
 use Illuminate\Http\Request;
@@ -28,11 +27,4 @@ class CustomerOverviewController extends Controller
         return view('customer.credit', compact('customer', 'credit', 'application'));
     }
 
-    public function receipts(Request $request, CustomerDocuments $documents)
-    {
-        $request->merge(['document_type' => 'receipts']);
-        $user = $request->user();
-
-        return view('customer.receipts', ['documents' => $documents->listing($user->customerRecord(), $user, $request)]);
-    }
 }

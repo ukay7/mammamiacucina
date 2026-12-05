@@ -30,7 +30,7 @@ Route::middleware(CustomerAccess::class)->group(function(){
      Route::post('/{application}/submit', [CreditApplicationController::class, 'submit'])->whereNumber('application')->middleware('throttle:6,1,credit-application-signature')->name('submit');
      Route::get('/{application}/draft', [CreditApplicationController::class, 'draft'])->whereNumber('application')->middleware('throttle:15,1,credit-application-draft')->name('draft');
  });
- Route::get('/admin/my-receipts',[CustomerOverviewController::class,'receipts'])->name('customer.receipts');
+ Route::redirect('/admin/my-receipts','/admin/my-documents')->name('customer.receipts');
  Route::get('/admin/my-statement',[\App\Http\Controllers\CustomerDocumentController::class,'statement'])->middleware('throttle:12,1')->name('customer.statement');
  Route::get('/admin/my-invoices',[InvoicePaymentController::class,'invoices'])->name('customer.invoices');
  Route::post('/admin/my-invoices/pay',[InvoicePaymentController::class,'start'])->middleware('throttle:10,1')->block(30,30)->name('customer.invoice-payments.start');
@@ -47,7 +47,7 @@ Route::middleware(CustomerAccess::class)->group(function(){
  Route::get('/admin/my-documents',[\App\Http\Controllers\CustomerDocumentController::class,'index'])->name('customer.documents');
  Route::get('/admin/my-documents/{kind}/{document}',[\App\Http\Controllers\CustomerDocumentController::class,'customerFile'])->whereNumber('document')->name('customer.documents.file');
  Route::get('/admin/my-profile',[Customer::class,'profile'])->name('customer.profile');
- Route::put('/admin/my-profile',[Customer::class,'updateProfile'])->name('customer.profile.update');
+ Route::put('/admin/my-profile',static fn () => abort(403))->name('customer.profile.update');
  Route::get('/admin/my-orders',[Customer::class,'orders'])->name('customer.orders');
  Route::get('/admin/my-orders/{order}/print',[Customer::class,'printOrder'])->name('customer.order.print');
  Route::post('/admin/my-orders/{order}/reorder',[CustomerCatalogueController::class,'reorder'])->middleware('throttle:15,1')->block(10,10)->name('customer.order.reorder');

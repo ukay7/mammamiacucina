@@ -30,12 +30,12 @@ $user=User::factory()->create(['role_id'=>Role::where('is_super',true)->value('i
  public function test_status_charges_cash_and_tracking_totals():void {
   [$o,$p]=$this->setupOrder();$this->save($o,['status'=>'packing'])->assertSessionHasErrors('order');
   $o->update(['delivery_cents'=>null,'tax_cents'=>null]);$this->save($o,['payment_status'=>'paid'])->assertSessionHasErrors('order');
-  $this->save($o,['status'=>'warehouse_pending','delivery'=>'5.50','tax'=>'2.25'])->assertRedirect();$this->assertEquals(2775,$o->fresh()->final_total_cents);
+  $this->save($o,['status'=>'warehouse_pending','delivery'=>'5.50','tax'=>'2.25'])->assertRedirect();$this->assertEquals(2847,$o->fresh()->final_total_cents);
   app(\App\Services\WarehousePacking::class)->save($o->fresh(),['revision'=>$o->fresh()->revision,'action'=>'ready','items'=>$o->items->mapWithKeys(fn($i)=>[$i->id=>['packed'=>1,'note'=>'']])->all()],auth()->id());
   foreach(['out_for_delivery','delivered'] as $status)$this->save($o,['status'=>$status])->assertRedirect();
   $this->save($o,['payment_status'=>'paid'])->assertRedirect();$this->assertNotNull($o->fresh()->paid_at);
   $this->save($o,['delivery'=>'9'])->assertSessionHasErrors('order');$this->save($o,['status'=>'cancelled'])->assertSessionHasErrors('order');
-  $this->get('/track-order/'.$o->tracking_token)->assertOk()->assertSee('Delivered')->assertSee('$27.75')->assertSee('Amount due: $0.00');
+  $this->get('/track-order/'.$o->tracking_token)->assertOk()->assertSee('Delivered')->assertSee('$28.47')->assertSee('Amount due: $0.00');
   $this->assertDatabaseCount('order_events',6);
  }
  public function test_cancel_restores_deducted_stock_once_and_rejects_stale_saves():void {

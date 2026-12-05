@@ -34,17 +34,18 @@ class AccountingDocuments
                         $record->amount ?? ($snapshot['confirmed_cents'] ?? null), $record->tax ?? null];
                 $isReportedOriginal = $kind !== 'initial-payment' || $amount > 0;
                 if (! $isReportedOriginal) continue;
-                $rows[] = [
-                    BusinessTime::format($date), $label, $reference, $customer,
+                $recordedAt = BusinessTime::local($date);
+                $rows[] = [$recordedAt->timestamp, [
+                    BusinessTime::format($recordedAt), $label, $reference, $customer,
                     AccountingReports::money($amount), AccountingReports::money($tax), AccountingReports::money($balance),
                     $customer ? route('admin.accounting.document', [$customer, $kind, $record->id, 'download' => 1]) : '',
                     $kind === 'invoice' ? $record->order->customer_display_name : ($record->customer_name ?? ''),
-                ];
+                ]];
             }
         }
-        usort($rows, fn ($a, $b) => strcmp($b[0] ? BusinessTime::local($b[0])->format('c') : '', $a[0] ? BusinessTime::local($a[0])->format('c') : ''));
+        usort($rows, fn ($a, $b) => $b[0] <=> $a[0]);
         return [['Recorded (Toronto)', 'Document type', 'Reference', 'Customer #', 'Recorded CAD', 'Tax CAD', 'Current balance CAD', 'PDF', 'Customer'],
-            $rows, 'Each row identifies a source document or saved version. Amounts across document types should not be added together.'];
+            array_column($rows, 1), 'Each row identifies a source document or saved version. Amounts across document types should not be added together.'];
     }
 
     private function query(string $kind, array $f): iterable
@@ -73,7 +74,9 @@ class AccountingDocuments
                 ->lazyById(200, 'd.id', 'id');
         }
         [$table, $date, $select] = match ($kind) {
-            'initial-payment' => ['orders', 'o.paid_at', "o.number AS reference, COALESCE(p.amount_cents, o.manual_collected_cents, o.subtotal_cents + o.delivery_cents + o.tax_cents) AS amount"],
+            'initial-payment' => ['orders', 'COALESCE(o.paid_at, p.paid_at)',
+                "o.number AS reference, CASE WHEN p.id IS NOT NULL THEN CASE WHEN p.paid_at IS NOT NULL THEN p.amount_cents ELSE 0 END
+                    ELSE COALESCE(o.manual_collected_cents, CASE WHEN o.payment_status IN ('paid', 'refunded') THEN o.subtotal_cents + o.delivery_cents + o.tax_cents ELSE 0 END) END AS amount"],
             'settlement' => ['order_settlements', 'd.created_at', 'o.number AS reference, d.amount_cents AS amount'],
             'credit-note' => ['order_credits', 'd.created_at', 'd.number AS reference, d.amount_cents AS amount, d.tax_cents AS tax'],
             'refund' => ['customer_refund_events', 'd.created_at', 'r.number AS reference, d.snapshot'],
@@ -88,7 +91,8 @@ class AccountingDocuments
         $query->leftJoin('customers as c', 'c.id', '=', 'o.customer_id')
             ->leftJoin('payments as p', fn ($q) => $q->on('p.order_id', '=', 'o.id')->whereNull('p.superseded_at'))
             ->where(fn ($q) => $q->whereNull('p.id')->orWhere('p.mode', 'live'))
-            ->whereNull('o.deleted_at')->where('o.currency', 'CAD')->where($date, '>=', $from)->where($date, '<', $to)
+            ->whereNull('o.deleted_at')->where('o.currency', 'CAD')
+            ->whereRaw("$date >= ?", [$from])->whereRaw("$date < ?", [$to])
             ->when($f['customer'] ?? null, fn ($q, $v) => $q->where('o.customer_id', $v))
             ->when($f['payment_status'] ?? null, fn ($q, $v) => $q->where('o.payment_status', $v))
             ->when($f['method'] ?? null, fn ($q, $v) => $q->where($kind === 'settlement' ? 'd.method' : 'o.payment_method', $v));

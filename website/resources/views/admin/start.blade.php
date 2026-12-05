@@ -13,7 +13,6 @@
         </div>
         <div class="admin-start-shortcuts" aria-label="Workspace shortcuts">
             <a href="{{ route('admin.dashboard') }}" class="btn btn-outline-primary"><i class="fas fa-chart-bar" aria-hidden="true"></i> Dashboard</a>
-            <a href="{{ route('admin.notes.index') }}" class="btn btn-outline-primary"><i class="fas fa-sticky-note" aria-hidden="true"></i> My Notes</a>
         </div>
     </header>
 

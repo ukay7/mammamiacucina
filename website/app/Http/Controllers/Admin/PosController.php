@@ -36,7 +36,7 @@ class PosController extends Controller
         }
         $page=$query->orderBy('premium_marketing_name')->orderBy('id')->paginate(20);
         $prices=app(\App\Services\CustomerTerms::class)->prices($page->getCollection(),$profile);
-        return response()->json(['customer'=>$profile->only(['id','name','email','phone','account_type','address','city','province','postal_code','country','business_name','delivery_address']),
+        return response()->json(['customer'=>$profile->only(['id','name','email','phone','account_type','address','city','province','postal_code','country','business_name','delivery_address','order_discount_bps']),
             'products'=>$page->getCollection()->map(fn($p)=>$this->productCard($p,$prices[$p->id]['unit_cents'])),
             'total'=>$page->total(),'next_page'=>$page->hasMorePages()?$page->currentPage()+1:null]);
     }
@@ -115,9 +115,6 @@ class PosController extends Controller
             ];
         };
         $customerOrders = $profile->orders()->whereDoesntHave('payment', fn ($query) => $query->where('mode', 'sandbox'));
-        $lastOrder = (clone $customerOrders)
-            ->when(!$canViewProfile, fn ($query) => $query->where('source', 'pos')->where('created_by', $actor->id))
-            ->orderByDesc('ordered_at')->orderByDesc('id')->first();
 
         $thisMonth = BusinessTime::today()->startOfMonth();
         $lastMonth = $thisMonth->subMonth();
@@ -139,12 +136,9 @@ class PosController extends Controller
 
         return response()->json([
             'customer_id' => $profile->id,
-            'tier' => $profile->tier ?? 'standard',
-            'tier_label' => $profile->tier_label,
             'profile_url' => $canViewProfile ? route('admin.customers.show', $profile) : null,
             'available_credit_cents' => $invoicing->balances($profile)['available'],
             'credit_enabled' => $profile->credit_limit_cents > 0,
-            'last_order' => $lastOrder ? $describeOrder($lastOrder) : null,
             'last_month' => ['label' => $lastMonth->format('F Y'), 'amount_cents' => $balance, 'count' => $dueCount, 'orders' => $dueOrders],
         ])->header('Cache-Control', 'private, no-store');
     }

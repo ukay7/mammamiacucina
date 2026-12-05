@@ -70,13 +70,16 @@ $this->get(route('customer.order.print',$o))->assertNotFound();
   $this->get(route('admin.customers.show',$customer))->assertForbidden();
   $this->actingAs($u)->get(route('admin.customers.index'))->assertRedirect(route('customer.orders'));
  }
- public function test_profile_changes_sync_but_cannot_change_email_or_permissions():void{
+ public function test_profile_is_read_only_and_older_pending_changes_can_still_be_reviewed():void{
   $u=$this->customer();$other=$this->customer(['email'=>'someone@example.test']);$verified=$u->email_verified_at->toDateTimeString();$role=$u->role_id;
-  $this->actingAs($u)->get(route('customer.profile'))->assertOk()->assertSee('readonly',false)->assertSee($u->email);
-  $this->put(route('customer.profile.update'),['name'=>'Updated Name','phone'=>'555777','address'=>'42 Saved Street','city'=>'Toronto','province'=>'ON','postal_code'=>'M1M 1M1','country'=>'Canada','account_type'=>'business','email'=>'hijack@example.test','role_id'=>999,'email_verified_at'=>null,'user_id'=>$other->id])->assertRedirect(route('customer.profile'));
+  $this->actingAs($u)->get(route('customer.profile'))->assertOk()->assertSee($u->email)->assertDontSee('Request profile changes');
+  $input=['name'=>'Updated Name','phone'=>'555777','address'=>'42 Saved Street','city'=>'Toronto','province'=>'ON','postal_code'=>'M1M 1M1','country'=>'Canada','account_type'=>'business','email'=>'hijack@example.test','role_id'=>999,'email_verified_at'=>null,'user_id'=>$other->id];
+  $this->put(route('customer.profile.update'),$input)->assertForbidden();
+  $this->assertDatabaseCount('customer_profile_requests',0);
+  app(\App\Services\CustomerProfileChanges::class)->submit($u,$u->customerRecord(),$input);
   $change=$u->customerRecord()->profileRequests()->sole();
   $this->assertSame('Jane Doe',$u->fresh()->name);
-  $this->get(route('customer.profile'))->assertOk()->assertSee('is pending');
+  $this->get(route('customer.profile'))->assertOk()->assertSee('Pending');
   $this->patch(route('admin.profile-requests.review',$change),['status'=>'approved'])->assertRedirect(route('customer.orders'));
   $reviewer=User::factory()->create(['role_id'=>Role::where('is_super',true)->value('id'),'is_active'=>true]);
   $this->actingAs($reviewer)->get(route('admin.profile-requests.index'))->assertOk()->assertSee('Jane Doe');
@@ -90,7 +93,7 @@ $this->get(route('customer.order.print',$o))->assertNotFound();
 $this->assertSame('42 Saved Street',$u->customerRecord()->address);
 $this->assertSame('Toronto',$u->customerRecord()->city);
 $this->actingAs($u)->get(route('customer.profile'))->assertOk()->assertSee('42 Saved Street')->assertSee('M1M 1M1');
-  $this->put(route('customer.profile.update'),['name'=>'','phone'=>'','account_type'=>'admin'])->assertSessionHasErrors(['name','phone']);
+  $this->put(route('customer.profile.update'),['name'=>'','phone'=>'','account_type'=>'admin'])->assertForbidden();
   auth()->logout();$this->get(route('customer.profile'))->assertRedirect(route('customer.login'));
   $this->put(route('customer.profile.update'),[])->assertRedirect(route('customer.login'));
  }

@@ -20,7 +20,8 @@ class CustomerDocuments
 
     private function allowed(User $viewer, string $kind): bool
     {
-        if ($viewer->isCustomer() || $viewer->isSuper()) return true;
+        if ($viewer->isCustomer()) return !in_array($kind, ['initial-payment', 'settlement', 'account-receipt'], true);
+        if ($viewer->isSuper()) return true;
         return match ($kind) {
             // Keep the existing staff boundaries for account receipts and archived mail.
             'account-receipt', 'account-proof', 'refund', 'credit-note' => false,
@@ -53,12 +54,12 @@ class CustomerDocuments
             'account-proof' => CustomerReceiptLine::whereHas('receipt', fn ($q) => $q->where('customer_id', $customer->id))->whereNotNull('proof_path')->with('receipt:id,customer_id,number'),
             'quotation' => Quotation::where('customer_id', $customer->id),
             'credit-application' => $customer->creditApplications()->getQuery()->whereNotNull('submitted_at'),
-            'email-copy' => EmailHistory::whereIn('order_id', $orders)->whereIn('type', ['order_confirmation', 'payment_received'])
-                ->where('status', 'accepted')->whereNotNull('archived_at')->whereNotNull('archive')->with('order:id,number'),
+            'email-copy' => EmailHistory::whereIn('order_id', $orders)->whereIn('type', $viewer->isCustomer() ? ['order_confirmation'] : ['order_confirmation', 'payment_received'])
+                ->where('status', 'accepted')->whereNotNull('archived_at')->whereNotNull('archive')->with('order:id,number,source'),
         };
     }
 
-    private function columns(string $kind): array
+    private function columns(string $kind, bool $customerViewer): array
     {
         return match ($kind) {
             'order', 'initial-payment' => ['id', 'number', 'ordered_at', 'created_at', 'paid_at', 'manual_collected_cents', 'payment_status', 'subtotal_cents', 'delivery_cents', 'tax_cents'],
@@ -71,12 +72,12 @@ class CustomerDocuments
             'account-receipt' => ['id', 'customer_receipt_id', 'action', 'created_at'],
             'account-proof' => ['id', 'customer_receipt_id', 'proof_path', 'proof_name', 'created_at'],
             'quotation' => ['id', 'created_at'],
-            'email-copy' => ['id', 'order_id', 'type', 'sent_at', 'created_at'],
+            'email-copy' => ['id', 'order_id', 'type', 'sent_at', 'created_at', ...($customerViewer ? ['payload'] : [])],
             'credit-application' => ['id', 'template_id', 'submitted_at'],
         };
     }
 
-    private function describe(string $kind, Model $record): ?array
+    private function describe(string $kind, Model $record, bool $customerViewer): ?array
     {
         $date = $record->created_at;
         $reference = $record->order?->number ?? '';
@@ -109,6 +110,14 @@ class CustomerDocuments
             case 'quotation':
                 $name = 'Quotation — '.$record->number; $reference = $record->number; break;
             case 'email-copy':
+                // Paid POS confirmations once used a payment receipt as the attachment.
+                if ($customerViewer && $record->order?->source === 'pos') {
+                    try {
+                        if (data_get($record->payload, 'document.doc.title') === 'Payment Receipt') return null;
+                    } catch (\Illuminate\Contracts\Encryption\DecryptException) {
+                        return null;
+                    }
+                }
                 $name = 'Saved email PDF — '.($record->type === 'order_confirmation' ? 'Order confirmation' : 'Payment receipt').' #'.$record->id;
                 $date = $record->sent_at; $note = 'Exact PDF retained from the email.'; break;
             default:
@@ -147,9 +156,9 @@ class CustomerDocuments
         $documents = collect();
         foreach (self::KINDS as $kind => $group) {
             if (! $this->allowed($viewer, $kind) || (! empty($filters['document_type']) && $filters['document_type'] !== $group)) continue;
-            // Do not load encrypted emails, invoice snapshots or receipt snapshots for the list.
-            foreach ($this->query($customer, $viewer, $kind)->get($this->columns($kind)) as $record) {
-                $entry = $this->describe($kind, $record);
+            // Leave the archived attachments and financial snapshots out of the listing query.
+            foreach ($this->query($customer, $viewer, $kind)->get($this->columns($kind, $viewer->isCustomer())) as $record) {
+                $entry = $this->describe($kind, $record, $viewer->isCustomer());
                 if ($entry && ($search === '' || str_contains(mb_strtolower($entry['name'].' '.$entry['reference'].' '.self::GROUPS[$group]), $search))) $documents->push($entry);
             }
         }
@@ -174,10 +183,10 @@ class CustomerDocuments
         } else {
             $this->authorizeCustomer($customer, $viewer);
             abort_unless(isset(self::KINDS[$kind]), 404);
-            abort_unless($this->allowed($viewer, $kind), 403);
+            abort_unless($this->allowed($viewer, $kind), $viewer->isCustomer() ? 404 : 403);
         }
         $record = $this->query($customer, $viewer, $kind)->findOrFail($id);
-        $entry = $this->describe($kind, $record);
+        $entry = $this->describe($kind, $record, $viewer->isCustomer());
         abort_unless($entry, 404);
         return [$record, $entry];
     }

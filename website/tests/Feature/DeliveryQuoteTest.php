@@ -16,6 +16,8 @@ class DeliveryQuoteTest extends TestCase {
   $this->postJson(route('cart.add',$p),['quantity'=>1])->assertOk();$this->get('/checkout')->assertOk()->assertSee('Delivery service');
   $data=['postal_code'=>'m1p 1a1','delivery_service'=>'bullet','country'=>'Canada'];
   $this->postJson(route('checkout.delivery-quote'),$data)->assertOk()->assertJsonPath('delivery_cents',5876)->assertJsonPath('delivery_from_zone',8)->assertJsonPath('delivery_to_zone',3);
+  $this->postJson(route('checkout.delivery-quote'),$data)->assertOk()
+   ->assertJsonPath('product_tax_cents',50)->assertJsonPath('delivery_tax_cents',764)->assertJsonPath('delivery_tax_basis_points',1300)->assertJsonPath('total_cents',7690);
   $this->postJson(route('checkout.delivery-options'),$data)->assertOk()->assertJsonPath('services.0.amount_cents',5876);
   $order=['checkout_token'=>session('checkout_token'),'first_name'=>'Test','last_name'=>'Customer','email'=>$u->email,'phone'=>'123','address'=>'Street','city'=>'Toronto','province'=>'ON']+$data;
   DB::table('delivery_rates')->update(['amount_cents'=>6000]);
@@ -29,7 +31,8 @@ class DeliveryQuoteTest extends TestCase {
   $this->post('/checkout',array_replace($order,['delivery_service'=>'overnight']))->assertSessionHasErrors('delivery_service');
   $this->postJson(route('checkout.delivery-quote'),$data)->assertOk();
   $this->post('/checkout',$order)->assertRedirect('/order-success');
-  $o=Order::firstOrFail();$this->assertEquals(6000,$o->delivery_cents);$this->assertSame('bullet',$o->delivery_service);$this->assertEquals(7050,$o->final_total_cents);
+  $o=Order::firstOrFail();$this->assertEquals(6000,$o->delivery_cents);$this->assertSame('bullet',$o->delivery_service);$this->assertEquals(7830,$o->final_total_cents);
+  $this->assertSame(780,$o->delivery_tax_cents);
   $this->assertSame('M1P 1A1',$o->delivery_to_postal);$this->assertEquals(6000,$o->delivery_rate_cents);
   $this->get('/order-success')->assertOk()->assertSee('Bullet')->assertSee('M2N')->assertSee('M1P 1A1')->assertSee('Zone 8');
   $this->get(route('order.print'))->assertOk()->assertSee('M2N')->assertSee('M1P 1A1')->assertSee('60.00');

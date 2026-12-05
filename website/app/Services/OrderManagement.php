@@ -27,6 +27,12 @@ class OrderManagement
             $delivery = $money($d['delivery']);
             if($order->delivery_service && $delivery !== (int)$order->delivery_cents)$fail('Delivery uses a saved postal-code rate. Change the service or destination through Edit Order instead.');
             $tax = $money($d['tax']);
+            $deliveryTax = $order->deliveryTaxForCharge($delivery);
+            if ($tax !== null) {
+                $previousDeliveryTax = (int) $order->delivery_tax_cents;
+                if ($tax < $previousDeliveryTax) $fail('The tax entered cannot be below the saved delivery tax.');
+                $tax += (int) $deliveryTax['delivery_tax_cents'] - $previousDeliveryTax;
+            }
             if ($order->isFulfilled() && ($delivery !== (int)$order->delivery_cents || $tax !== (int)$order->tax_cents)) $fail('Delivered-order charges can only be changed by Super Admin through Edit products & customer details, with a saved revision.');
             $status = $d['status'];
             $payment = $d['payment_status'];
@@ -121,7 +127,7 @@ class OrderManagement
                 $increase=max(0,($delivery??0)+($tax??0)-(int)$order->delivery_cents-(int)$order->tax_cents);
                 if($increase>0)$order->credit_warning=app(CustomerTerms::class)->check($profile,$order->source==='pos'?'pos':'website','credit',$increase);
             }
-            $order->update(['status' => $status, 'payment_status' => $payment, 'delivery_cents' => $delivery, 'tax_cents' => $tax, 'revision' => $order->revision + 1, 'paid_at' => $payment === 'paid' ? ($order->paid_at ?? now()) : $order->paid_at, 'cancelled_at' => $status === 'cancelled' ? ($order->cancelled_at ?? now()) : null]);
+            $order->update($deliveryTax + ['status' => $status, 'payment_status' => $payment, 'delivery_cents' => $delivery, 'tax_cents' => $tax, 'revision' => $order->revision + 1, 'paid_at' => $payment === 'paid' ? ($order->paid_at ?? now()) : $order->paid_at, 'cancelled_at' => $status === 'cancelled' ? ($order->cancelled_at ?? now()) : null]);
             $order->events()->create(['user_id' => $userId, 'description' => $description.(! empty($d['reason']) ? ' · '.$d['reason'] : ''), 'created_at' => now()]);
         }, 3);
     }

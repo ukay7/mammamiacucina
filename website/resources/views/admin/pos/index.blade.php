@@ -13,10 +13,6 @@
 <section class="pos-panel pos-customer-step">
 <div class="pos-panel-heading">
     <h2>1 · Customer</h2>
-    <div class="pos-customer-heading-actions">
-        <a class="btn btn-outline-primary" href="{{ route('admin.pos.orders') }}">My POS orders</a>
-        <div id="pos-last-order" class="pos-last-order" hidden></div>
-    </div>
 </div>
 <form id="pos-customer-form" class="pos-customer-body">
 <label id="pos-customer-fallback">Customer<select class="form-control" name="existing_customer_id" id="pos-customer"><option value="">Choose a customer…</option><option value="new">+ Add new customer</option>@foreach($customers as $customer)<option value="{{ $customer->id }}" data-pending="{{ $customer->user->businessApprovalPending()?'1':'0' }}" data-profile="{{ json_encode($customer->only(['name','email','phone','address','city','province','postal_code','country','account_type','business_name'])) }}">#{{ $customer->id }} · @if($customer->account_type==='business' && filled($customer->business_name)){{ trim($customer->business_name) }} · @endif{{ $customer->name }}@if(filled($customer->email)) — {{ $customer->email }}@endif @if(filled($customer->phone)) · {{ $customer->phone }}@endif</option>@endforeach</select></label>
@@ -35,6 +31,7 @@
 <div class="pos-customer-grid"><label>First name<input class="form-control" name="first_name" maxlength="100" autocomplete="given-name"></label><label>Last name<input class="form-control" name="last_name" maxlength="100" autocomplete="family-name"></label><label>Phone<input class="form-control" name="phone" maxlength="40" type="tel" autocomplete="tel"></label><label>Email (required for new customers)<input class="form-control" name="email" required maxlength="255" type="email" autocomplete="email"></label></div>
 <details><summary>Address (optional)</summary><div class="pos-customer-grid">@foreach(['address'=>'Street address','city'=>'City','province'=>'Province','postal_code'=>'Postal code','country'=>'Country'] as $key=>$label)<label>{{ $label }}<input class="form-control" name="{{ $key }}" maxlength="255" value="{{ $key==='country'?'Canada':'' }}"></label>@endforeach</div></details></div><div class="pos-customer-actions"><button type="submit" class="btn btn-primary" id="confirm-customer">Use selected customer</button><span id="pos-customer-summary" role="status">Select a customer or create one to start.</span></div>
 @include('admin.pos.customer-insights')
+<strong id="pos-customer-discount" class="pos-customer-discount" role="status" hidden></strong>
 </form></section>
 <section class="pos-panel pos-discovery" aria-labelledby="scan-heading">
 <div class="pos-panel-heading"><div><span class="pos-eyebrow">BROWSE THE COLLECTION</span><h2 id="scan-heading">2 · Products</h2></div><span id="pos-pricing-label" class="pos-badge">Select a customer</span></div>
@@ -50,12 +47,15 @@
 </section>
 </div>
 <div class="pos-workspace-column">
-@include('admin.pos.recommendations')
 <section class="pos-panel pos-basket" aria-labelledby="sale-heading">
 <div class="pos-panel-heading"><h2 id="sale-heading">Current sale <span id="pos-item-count">0</span></h2><button type="button" id="clear-sale" class="pos-link">Clear sale</button></div>
 <div id="pos-lines"><p class="pos-empty">No products added yet.</p></div>
 <div class="pos-basket-footer"><label for="fulfillment">How will the customer receive it?</label><select class="form-control" id="fulfillment"><option value="pickup">Pick up</option><option value="delivery">Delivery · postal code & service</option></select>
-<div class="pos-subtotal"><span>Product subtotal</span><strong id="pos-subtotal">$0.00</strong></div><p class="pos-help">Tax and any delivery charge appear in the checkout review. Stock is checked when you complete the sale.</p>
+<div id="pos-discount-breakdown" class="pos-cart-discount" hidden>
+    <div><span>Product subtotal before overall discount</span><strong id="pos-subtotal-before-discount"></strong></div>
+    <div><span>Additional order discount</span><strong id="pos-order-discount"></strong></div>
+</div>
+<div class="pos-subtotal"><span id="pos-subtotal-label">Product subtotal</span><strong id="pos-subtotal">$0.00</strong></div><p class="pos-help">Tax and any delivery charge appear in the checkout review. Stock is checked when you complete the sale.</p>
 <button id="review-sale" class="btn btn-primary pos-checkout" type="button" disabled>Review & Checkout <span aria-hidden="true">→</span></button>
 @if(auth()->user()->isSuper())<button type="button" data-save-pos-draft class="btn btn-outline-primary pos-save-draft" disabled>Save draft & start new</button>@endif
 </div></section>
@@ -84,7 +84,6 @@
     </label>
 </div>
 <div class="pos-customer-grid"><label>Payment method<select class="form-control" name="payment_method"><option value="cash">Cash on pickup</option><option value="etransfer">E-transfer</option><option value="cheque">Cheque</option><option value="credit">Customer Credit</option></select></label><label>Payment status<select class="form-control" name="payment_status"><option value="paid">Paid · payment received</option><option value="unpaid">Unpaid · collect on delivery</option></select></label></div>
-<p class="pos-help">For cash, choose Paid only after receiving payment, or Unpaid to collect later. Cheque/E-transfer await admin verification; customer credit remains unpaid.</p>
 @if(auth()->user()->isWarehouseUserType())
 <label class="d-block my-3"><input type="checkbox" name="packing_confirmed" value="1" required> All items are packed and ready for dispatch / pickup.</label>
 @else
@@ -92,7 +91,7 @@
 @endif
 <p id="pos-credit-warning" role="status"></p>
 <div id="pos-etransfer-account" hidden>@include('partials.etransfer-instructions')</div>
-<div id="pos-transfer-upload" hidden><label>Receipt / cheque photo (optional)<input class="form-control" type="file" id="pos-transfer-file" accept="image/jpeg,image/png,image/webp,application/pdf"></label><p class="pos-help">Upload now or later from My POS Orders. JPG, PNG, WebP or PDF, maximum 5 MB. Admin verifies payment separately from fulfillment.</p></div>
+<div id="pos-transfer-upload" hidden><label>Receipt / cheque photo (optional)<input class="form-control" type="file" id="pos-transfer-file" accept="image/jpeg,image/png,image/webp,application/pdf"></label><p class="pos-help">Upload now or from the order after saving. JPG, PNG, WebP or PDF, maximum 5 MB. Admin verifies payment separately from fulfillment.</p></div>
 <label>Notes (optional)<textarea class="form-control" name="notes" rows="2" maxlength="2000"></textarea></label>
 @include('partials.delivery-address',['addressPrefix'=>'pos-delivery'])
 <div id="pos-delivery-choice" hidden><label>Delivery service<select class="form-control" name="delivery_service" id="pos-delivery-service"><option value="">Enter postal code first</option></select></label><p id="pos-delivery-description" class="pos-help" role="status"></p></div>

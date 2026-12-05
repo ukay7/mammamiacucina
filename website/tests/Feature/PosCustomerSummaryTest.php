@@ -31,16 +31,16 @@ class PosCustomerSummaryTest extends TestCase
         $this->order($buyer, 'Cancelled', '2026-10-15', ['status' => 'cancelled']);
 
         $url = route('admin.pos.customer-summary', ['customer_id' => $buyer->id]);
-        $this->getJson($url)->assertOk()->assertJsonPath('tier_label', 'Gold')
+        $this->getJson($url)->assertOk()->assertJsonMissingPath('tier_label')
             ->assertJsonPath('profile_url', route('admin.customers.show', $buyer))
             ->assertJsonPath('available_credit_cents', 42000)
-            ->assertJsonPath('last_order.number', 'This month')->assertJsonMissingPath('recent_orders')
+            ->assertJsonMissingPath('last_order')->assertJsonMissingPath('recent_orders')
             ->assertJsonPath('last_month.label', 'October 2026')->assertJsonPath('last_month.amount_cents', 8000)
             ->assertJsonPath('last_month.orders.0.number', 'October partial')->assertJsonCount(1, 'last_month.orders');
 
         $role = Role::create(['name' => 'Sales counter', 'permissions' => ['pos.manage']]);
         $this->actingAs(User::factory()->create(['role_id' => $role->id, 'is_active' => true]));
-        $this->getJson($url)->assertOk()->assertJsonPath('profile_url', null)->assertJsonPath('last_order', null)
+        $this->getJson($url)->assertOk()->assertJsonPath('profile_url', null)->assertJsonMissingPath('last_order')
             ->assertJsonPath('last_month.amount_cents', 8000)->assertJsonPath('last_month.orders', []);
     }
 

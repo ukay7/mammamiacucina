@@ -25,7 +25,7 @@ class DynamicStaffAccessTest extends TestCase
         $this->get('/admin/orders/completed')->assertForbidden();
         $this->get('/admin/dashboard')->assertForbidden();
         $this->get('/admin/customers')->assertForbidden();
-        $this->assertSame('admin.notes.index',$user->accountRoute());
+        $this->assertSame('admin.pos.index',$user->accountRoute());
     }
 
     public function test_shared_legacy_permissions_do_not_expose_unchecked_pages(): void

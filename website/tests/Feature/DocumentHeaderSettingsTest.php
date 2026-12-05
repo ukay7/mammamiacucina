@@ -180,9 +180,11 @@ class DocumentHeaderSettingsTest extends TestCase
         $this->assertRegistrationInFooter($html);
 
         $this->get(route('admin.orders.delivery-print', $order))->assertOk()
-            ->assertSee('Mailing Address: 1 Sir Bodwin Place, Markham, ON L3P 2X7')
-            ->assertSee('Warehouse: 471 Jevlan Dr, Woodbridge, ON L4L 8A1')
-            ->assertSee('Original pickup instructions');
+            ->assertSee('class="envelope-background" src="data:image/png;base64,', false)
+            ->assertDontSee('Mailing Address:')
+            ->assertDontSee('Warehouse:')
+            ->assertSee('Original pickup instructions')
+            ->assertSee('GST/HST: 737385034RT0001');
     }
 
     public function test_revised_invoice_and_payment_receipt_can_switch_back_to_the_original_layout(): void

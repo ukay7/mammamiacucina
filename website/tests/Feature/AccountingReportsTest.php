@@ -21,8 +21,10 @@ class AccountingReportsTest extends TestCase
         $order = $this->order();
         $order->items()->create(['name' => 'Test item', 'quantity' => 1, 'unit_cents' => 10000, 'line_cents' => 10000]);
         $invoice = app(CustomerInvoicing::class)->issue($order);
-        $this->actingAs($accountant)->get(route('admin.accounting.index'))->assertOk()->assertSee('Profit and Loss')->assertDontSee('Post balanced journals');
-        foreach (array_keys(AccountingReports::REPORTS) as $kind) {
+        $catalogue = $this->actingAs($accountant)->get(route('admin.accounting.index'))->assertOk()
+            ->assertDontSee(route('admin.payment-reconciliation.index'))->assertDontSee('Post balanced journals');
+        foreach (AccountingReports::REPORTS as $kind => $label) {
+            $catalogue->assertSee($label)->assertSee(route('admin.accounting.report', $kind));
             $this->get(route('admin.accounting.report', $kind))->assertOk();
             $this->get(route('admin.accounting.report', [$kind, 'format' => 'csv']))->assertDownload($kind.'.csv');
             $this->get(route('admin.accounting.report', [$kind, 'format' => 'print']))->assertOk()->assertSee('Print / Save PDF');
@@ -110,15 +112,16 @@ class AccountingReportsTest extends TestCase
         $this->assertDatabaseCount('accounting_journals', 5);
         $this->actingAs($this->accountant());
         $dates = ['from' => '2026-01-01', 'to' => '2026-03-01'];
-        $this->get(route('admin.accounting.report', ['profit-loss', ...$dates]))->assertOk()->assertSee('120.00');
-        $this->get(route('admin.accounting.report', ['balance-sheet', ...$dates]))->assertOk()->assertSee('1215.00');
-        $this->get(route('admin.accounting.report', ['cash-flow', ...$dates]))->assertOk()->assertSee('1235.00');
-        $payables = $this->get(route('admin.accounting.report', ['payables', ...$dates, 'supplier' => $supplier->id]));
-        $payables->assertOk()->assertSee('BILL-17')->assertSee('31–60 Days');
-        $this->assertSame('70.00', $payables->viewData('paginator')->items()[0][5]);
-        $this->get(route('admin.accounting.report', ['tax', ...$dates]))->assertOk()->assertSee('Approved input tax credits')->assertSee('25.00');
-        $this->get(route('admin.accounting.report', ['expenses', ...$dates]))->assertOk()->assertSee('Rent')->assertSee('100.00');
-        $this->get(route('admin.accounting.report', ['cogs', ...$dates]))->assertOk()->assertSeeTextInOrder(['Inventory used', '30.00']);
+        $this->assertContains(['Total', 'Net profit / loss', '120.00'], $this->reportWithExports('profit-loss', $dates));
+        $this->assertContains(['Total', 'Assets', '1215.00'], $this->reportWithExports('balance-sheet', $dates));
+        $this->assertContains(['Closing cash', '1235.00'], $this->reportWithExports('cash-flow', $dates));
+        $payables = $this->reportWithExports('payables', [...$dates, 'supplier' => $supplier->id]);
+        $this->assertSame(['Test Supplier', 'BILL-17', '2026-01-15', '0.00', '0.00', '70.00', '0.00', '0.00', '70.00'], $payables[0]);
+        $tax = $this->reportWithExports('tax', $dates);
+        $this->assertContains(['GST/HST collected', 'GST/HST', null, null, '2026-01-05', '25.00', ''], $tax);
+        $this->assertContains(['Approved input tax credits', 'Recoverable tax', 'Test Supplier', 'BILL-17', '2026-01-06', '10.00', ''], $tax);
+        $this->assertSame([['Rent', 'Test Supplier', '100.00']], $this->reportWithExports('expenses', $dates));
+        $this->assertSame([['Inventory used', null, '30.00']], $this->reportWithExports('cogs', $dates));
     }
 
     public function test_operational_reports_reconcile_to_invoice_payment_inventory_and_purchase_records(): void
@@ -133,6 +136,7 @@ class AccountingReportsTest extends TestCase
         $product->pricingDraft()->create(['inputs' => ['purchase_price' => '12.50', 'purchase_basis' => 'carton', 'currency' => 'CAD'], 'options' => [], 'revision' => 1]);
 
         $order = $this->order();
+        $order->updateQuietly(['delivery_cents' => 3000, 'delivery_tax_cents' => 390, 'delivery_tax_basis_points' => 1300, 'tax_cents' => 1390]);
         $order->items()->create(['product_id' => $product->id, 'product_code' => $product->product_code,
             'name' => $product->premium_marketing_name, 'quantity' => 2, 'unit_cents' => 5000, 'line_cents' => 10000]);
         $invoice = app(CustomerInvoicing::class)->issue($order);
@@ -148,18 +152,59 @@ class AccountingReportsTest extends TestCase
             ->items()->create(['supplier_order_item_id' => $purchaseItem->id, 'product_id' => $product->id, 'name' => $product->premium_marketing_name, 'quantity' => 4]);
 
         $this->actingAs($this->accountant());
-        $report = fn (string $kind, array $filters = []) => $this->get(route('admin.accounting.report', [$kind, ...$dates, ...$filters]))
-            ->assertOk()->viewData('paginator')->items();
+        $report = fn (string $kind, array $filters = []) => $this->reportWithExports($kind, [...$dates, ...$filters]);
         $customer = $order->customer_id;
-        $this->assertSame('70.00', $report('receivables', ['customer' => $customer])[1][7]);
-        $sales = $report('sales', ['customer' => $customer, 'product' => $product->id, 'invoice_status' => 'outstanding']);
+        $this->assertSame('103.90', $report('receivables', ['customer' => $customer])[1][7]);
+        $sales = $report('sales', ['customer' => $customer, 'product' => $product->id, 'category' => $category->id, 'invoice_status' => 'outstanding']);
         $this->assertSame(['REPORT-1', 'Fixture carton', '2', '100.00'], array_map('strval', array_slice($sales[0], 2)));
         $this->assertSame(['cash', 'manual', 'Payment received', 1, '40.00'], $report('payments', ['transaction' => 'payment', 'method' => 'cash'])[0]);
         $this->assertSame('125.00', $report('inventory', ['supplier' => $supplier->id, 'product' => $product->id])[0][11]);
         [$supplierId, $name, $currency, $orders, $units, $value] = $report('purchases', ['supplier' => $supplier->id, 'product' => $product->id])[0];
         $this->assertSame([$supplier->id, $supplier->name, 'CAD', 1, 4.0, '50.00'], [(int) $supplierId, $name, $currency, (int) $orders, (float) $units, $value]);
-        $this->assertSame([$invoice->label, $customer, '110.00', '10.00', '70.00'], array_slice($report('documents', ['document_type' => 'invoice'])[0], 2, 5));
-        $this->assertSame([$invoice->label, BusinessTime::format($invoice->issued_at), '10.00'], array_slice($report('tax')[0], 3, 3));
+        $this->assertSame([$invoice->label, $customer, '143.90', '13.90', '103.90'], array_slice($report('documents', ['document_type' => 'invoice'])[0], 2, 5));
+        $this->assertSame([$invoice->label, BusinessTime::format($invoice->issued_at), '13.90'], array_slice($report('tax')[0], 3, 3));
+    }
+
+    public function test_default_report_dates_include_recent_activity_from_the_previous_month(): void
+    {
+        $this->travelTo(BusinessTime::start('2026-12-05'));
+        $order = $this->order();
+        $order->updateQuietly(['ordered_at' => '2026-11-28 17:00:00']);
+        $order->items()->create(['name' => 'Prior-month item', 'quantity' => 1, 'unit_cents' => 10000, 'line_cents' => 10000]);
+        $this->actingAs($this->accountant());
+        $base = route('admin.accounting.report', 'sales');
+
+        $page = $this->get($base)->assertOk()->assertSee('Prior-month item')->assertSee('Reset filters');
+        $this->assertSame('2026-11-06', $page->viewData('filters')['from']);
+        $this->assertSame('2026-12-05', $page->viewData('filters')['to']);
+        $this->get($base.'?from=2026-12-01&to=2026-12-05')->assertOk()->assertDontSee('Prior-month item');
+        $prior = $this->get($base.'?to=2026-11-30')->assertOk()->assertSee('Prior-month item');
+        $this->assertSame('2026-11-01', $prior->viewData('filters')['from']);
+        $this->assertSame('Prior-month item', $this->reportWithExports('sales')[0][3]);
+    }
+
+    public function test_original_payment_document_rows_require_confirmed_collections_and_sort_by_instant(): void
+    {
+        $manual = $this->order();
+        $manual->updateQuietly(['paid_at' => '2026-11-01 05:59:03', 'payment_status' => 'paid', 'manual_collected_cents' => 10000]);
+        $verified = $this->order();
+        $attempted = $this->order();
+        $attempted->updateQuietly(['paid_at' => '2026-11-01 06:30:00']);
+        $unpaid = $this->order();
+        $unpaid->updateQuietly(['paid_at' => '2026-11-01 06:30:00']);
+        foreach ([[$verified, '2026-11-01 06:01:00'], [$attempted, null]] as [$order, $paidAt]) {
+            Payment::create(['order_id' => $order->id, 'reference' => (string) Str::uuid(), 'provider' => 'helcim',
+                'mode' => 'live', 'status' => $paidAt ? 'paid' : 'created', 'amount_cents' => 11000, 'refunded_cents' => 0,
+                'currency' => 'CAD', 'expires_at' => '2026-11-01 07:00:00', 'paid_at' => $paidAt]);
+        }
+
+        $this->actingAs($this->accountant());
+        $rows = $this->reportWithExports('documents', ['from' => '2026-11-01', 'to' => '2026-11-01', 'document_type' => 'initial-payment']);
+        $this->assertSame([$verified->number, $manual->number], array_column($rows, 2));
+        $this->assertSame(['01 Nov 2026 01:01 EST', '01 Nov 2026 01:59 EDT'], array_column($rows, 0));
+        $this->assertSame(['110.00', '100.00'], array_column($rows, 4));
+        $pdf = $this->get($rows[0][7])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
     }
 
     public function test_weekly_review_groups_split_receipt_uses_local_dates_and_keeps_original_payments(): void
@@ -203,6 +248,29 @@ class AccountingReportsTest extends TestCase
     private function accountant(): User
     {
         return User::factory()->create(['is_active' => true, 'role_id' => Role::where('name', 'Accountant / Bookkeeper')->value('id')]);
+    }
+
+    private function reportWithExports(string $kind, array $filters = []): array
+    {
+        $url = fn (array $extra = []) => route('admin.accounting.report', [$kind, ...$filters, ...$extra]);
+        $page = $this->get($url())->assertOk();
+        $rows = $page->viewData('paginator')->items();
+        $headers = $page->viewData('headers');
+        $print = $this->get($url(['format' => 'print']))->assertOk()->assertSee($headers[0]);
+        $this->assertSame($rows, $print->viewData('rows'));
+
+        $csv = $this->get($url(['format' => 'csv']))->assertDownload($kind.'.csv')->streamedContent();
+        $stream = fopen('php://temp', 'w+');
+        fwrite($stream, $csv);
+        rewind($stream);
+        $expected = [$headers, ...array_map(fn ($row) => array_map('strval', $row), $rows)];
+        foreach ($expected as $row) {
+            $this->assertSame($row, array_map('strval', fgetcsv($stream, escape: '')));
+        }
+        $this->assertFalse(fgetcsv($stream, escape: ''));
+        fclose($stream);
+
+        return $rows;
     }
 
     private function order(?int $customer = null): Order

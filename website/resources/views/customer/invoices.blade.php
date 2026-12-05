@@ -38,7 +38,7 @@
 </section>
 @if($recentPayments->isNotEmpty())
 <section class="panel panel-content">
-    <div class="account-section-heading"><h2>Recent card payments</h2><a href="{{ route('customer.receipts') }}">View receipts</a></div>
+    <div class="account-section-heading"><h2>Recent card payments</h2></div>
     <div class="table-responsive"><table class="table account-table"><thead><tr><th>Date</th><th>Invoices</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>@foreach($recentPayments as $payment)<tr><td>{{ \App\Support\BusinessTime::format($payment->created_at, 'd M Y H:i T') }}</td>
             <td>{{ $payment->allocations->pluck('invoice')->implode(', ') }}</td><td>{{ $money($payment->amount_cents) }}</td>

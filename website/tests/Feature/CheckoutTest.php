@@ -83,50 +83,65 @@ class CheckoutTest extends TestCase
 
     public function test_default_charges_are_displayed_saved_and_do_not_change_old_orders(): void
     {
-        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 550, 'tax_basis_points' => 1000]);
+        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 2500, 'tax_basis_points' => 1000]);
         [$p,$d] = $this->prepareOrder();
-        $this->get('/checkout')->assertOk()->assertSee('$5.50')->assertSee('10.00%')->assertSee('$2.14')->assertSee('$29.04');
+        $this->get('/checkout')->assertOk()->assertSeeTextInOrder(['$25.00', 'Product tax (10.00%)', '$2.14', 'Delivery tax (13.00%)', '$3.25', 'Delivery incl. tax', '$28.25', '$51.79']);
         $d['checkout_token'] = session('checkout_token');
         $d['delivery_cents'] = 0;
         $d['tax_cents'] = 0;
         $this->post('/checkout', $d)->assertRedirect('/order-success');
         $order = Order::firstOrFail();
-        $this->assertEquals(2904, $order->final_total_cents);
-        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 900, 'tax_basis_points' => 400]);
-        $this->assertEquals(550, $order->fresh()->delivery_cents);
-        $this->assertEquals(214, $order->fresh()->tax_cents);
+        $this->assertEquals(5179, $order->final_total_cents);
+        $this->assertSame(325, $order->delivery_tax_cents);
+        $this->assertSame(1300, $order->delivery_tax_basis_points);
+        $this->assertSame(214, $order->product_tax_cents);
+        $this->get('/order-success')->assertOk()->assertSeeTextInOrder(['Product tax', '$2.14', 'Delivery tax (13%)', '$3.25', 'Delivery incl. tax', '$28.25', '$51.79']);
+        $confirmation = \App\Models\EmailHistory::where('event_key', 'order-created:'.$order->id)->firstOrFail();
+        $this->assertSame('$28.25', $confirmation->payload['document']['doc']['totals']['Delivery incl. tax']);
+        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 900, 'tax_basis_points' => 400, 'delivery_tax_basis_points' => 500]);
+        $this->assertEquals(2500, $order->fresh()->delivery_cents);
+        $this->assertEquals(539, $order->fresh()->tax_cents);
+        $order->updateQuietly(['status' => 'ready_to_dispatch']);
+        $invoice = app(\App\Services\CustomerInvoicing::class)->issue($order);
+        $this->assertSame(325, $invoice->snapshot['order']['delivery_tax_cents']);
+        $this->assertSame(1300, $invoice->snapshot['order']['delivery_tax_basis_points']);
+        $this->assertSame('$28.25', app(\App\Services\DocumentTheme::class)->invoice($invoice)['totals']['Delivery incl. tax']);
         $this->postJson(route('cart.add', $p), ['quantity' => 1])->assertOk();
         $this->get('/checkout')->assertOk();
         $d['checkout_token'] = session('checkout_token');
         $this->post('/checkout', $d)->assertRedirect('/order-success');
         $next = Order::latest('id')->first();
         $this->assertEquals(900, $next->delivery_cents);
-        $this->assertEquals(43, $next->tax_cents);
+        $this->assertSame(45, $next->delivery_tax_cents);
+        $this->assertEquals(88, $next->tax_cents);
     }
 
     public function test_changed_defaults_require_customer_to_review_before_ordering(): void
     {
+        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 2500]);
         [$p,$d] = $this->prepareOrder();
-        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 100]);
+        GeneralSetting::findOrFail(1)->update(['delivery_tax_basis_points' => 500]);
         $this->post('/checkout', $d)->assertSessionHasErrors('cart');
         $this->assertDatabaseCount('orders', 0);
     }
 
     public function test_settings_permissions_validation_and_stale_update(): void
     {
+        $revision = GeneralSetting::findOrFail(1)->revision;
         auth()->logout();
         $this->get('/admin/settings/general')->assertRedirect('/admin/login');
         $role = Role::create(['name' => 'Settings Tester', 'permissions' => []]);
         $u = User::factory()->create(['role_id' => $role->id, 'is_active' => true]);
         $this->actingAs($u)->get('/admin/settings/general')->assertForbidden();
-        $this->put('/admin/settings/general', ['delivery' => '1', 'tax' => '2', 'revision' => 0])->assertForbidden();
+        $this->put('/admin/settings/general', ['delivery' => '1', 'tax' => '2', 'delivery_tax' => '13', 'revision' => $revision])->assertForbidden();
         $role->update(['permissions' => ['settings.manage']]);
         $u->unsetRelation('role');
         $this->actingAs($u)->get('/admin/settings/general')->assertOk()->assertSee('Default Order Charges');
-        $this->put('/admin/settings/general', ['delivery' => '-1', 'tax' => '1.234', 'revision' => 0])->assertSessionHasErrors(['delivery', 'tax']);
-        $this->put('/admin/settings/general', ['delivery' => '5.50', 'tax' => '2.25', 'revision' => 0])->assertRedirect('/admin/settings/general');
-        $this->assertDatabaseHas('general_settings', ['id' => 1, 'delivery_cents' => 550, 'tax_basis_points' => 225, 'revision' => 1]);
-        $this->put('/admin/settings/general', ['delivery' => '1', 'tax' => '2', 'revision' => 0])->assertSessionHasErrors('settings');
+        $this->put('/admin/settings/general', ['delivery' => '-1', 'tax' => '1.234', 'delivery_tax' => '13', 'revision' => $revision])->assertSessionHasErrors(['delivery', 'tax']);
+        $this->put('/admin/settings/general', ['delivery' => '5.50', 'tax' => '2.25', 'delivery_tax' => '100.01', 'revision' => $revision])->assertSessionHasErrors('delivery_tax');
+        $this->put('/admin/settings/general', ['delivery' => '5.50', 'tax' => '2.25', 'delivery_tax' => '13.5', 'revision' => $revision])->assertRedirect('/admin/settings/general');
+        $this->assertDatabaseHas('general_settings', ['id' => 1, 'delivery_cents' => 550, 'tax_basis_points' => 225, 'delivery_tax_basis_points' => 1350, 'revision' => $revision + 1]);
+        $this->put('/admin/settings/general', ['delivery' => '1', 'tax' => '2', 'delivery_tax' => '13', 'revision' => $revision])->assertSessionHasErrors('settings');
     }
 
     public function test_percentage_tax_rounding_and_limits(): void

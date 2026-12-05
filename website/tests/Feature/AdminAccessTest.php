@@ -26,7 +26,7 @@ class AdminAccessTest extends TestCase
     public function test_active_user_can_login_and_logout(): void
     {
         $user = $this->account('Staff', ['password' => 'TestingPassword123']);
-        $this->post('/admin/login', ['email' => $user->email, 'password' => 'TestingPassword123'])->assertRedirect('/admin/notes');
+        $this->post('/admin/login', ['email' => $user->email, 'password' => 'TestingPassword123'])->assertRedirect('/admin/dashboard');
         $this->assertAuthenticatedAs($user);
         $this->post('/admin/logout')->assertRedirect('/admin/login');
         $this->assertGuest();
@@ -37,11 +37,11 @@ class AdminAccessTest extends TestCase
         $user = $this->account('Warehouse User', ['password' => 'TestingPassword123']);
         $this->get('/admin/users')->assertRedirect('/admin/login');
         $this->post('/admin/login', ['email' => $user->email, 'password' => 'TestingPassword123'])
-            ->assertRedirect('/admin/notes')->assertSessionMissing('url.intended');
+            ->assertRedirect('/admin/dashboard')->assertSessionMissing('url.intended');
         $this->assertAuthenticatedAs($user);
         $this->get('/admin/orders')->assertOk();
-        $this->get('/admin/login')->assertRedirect('/admin/notes');
-        $this->get('/admin')->assertRedirect('/admin/notes');
+        $this->get('/admin/login')->assertRedirect('/admin/dashboard');
+        $this->get('/admin')->assertRedirect('/admin/dashboard');
         $this->get('/admin/users')->assertForbidden();
     }
 
@@ -52,11 +52,11 @@ class AdminAccessTest extends TestCase
             $html = $this->get(route($route))->assertOk()->getContent();
             preg_match('/<ul class="nav-menu">(.*?)<\/nav>/s', $html, $matches);
             $sidebar = $matches[1];
-            $this->assertSame(5, substr_count($sidebar, '<a '));
+            $this->assertSame(4, substr_count($sidebar, '<a '));
             $this->assertStringContainsString('Pending Orders', $sidebar);
             $this->assertStringContainsString('Completed Orders', $sidebar);
             $this->assertStringContainsString('href="'.route($route).'"  aria-current="page"', $sidebar);
-            $this->assertStringContainsString('My Notes', $sidebar);
+            $this->assertStringNotContainsString('My Notes', $sidebar);
             $this->assertStringContainsString('Dashboard', $sidebar);
             $this->assertStringContainsString('My Stock Counts', $sidebar);
             $this->assertStringNotContainsString('Website &amp; Social', $sidebar);
@@ -69,7 +69,7 @@ class AdminAccessTest extends TestCase
         $user = $this->account('Staff', ['password' => 'TestingPassword123']);
         $this->withSession(['url.intended' => url('/admin/users')])
             ->post('/admin/login', ['email' => $user->email, 'password' => 'TestingPassword123'])
-            ->assertRedirect('/admin/notes')->assertSessionMissing('url.intended');
+            ->assertRedirect('/admin/dashboard')->assertSessionMissing('url.intended');
         $this->get('/admin/notes')->assertOk();
         $this->get('/admin/users')->assertForbidden();
     }

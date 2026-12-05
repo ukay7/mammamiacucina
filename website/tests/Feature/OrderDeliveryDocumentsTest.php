@@ -78,7 +78,14 @@ class OrderDeliveryDocumentsTest extends TestCase
         $copies = $xpath->query('//main[contains(@class,"doc-delivery-form")]');
         $this->assertSame(2, $copies->length);
         $this->assertSame(1, $xpath->query('//main[contains(@class,"delivery-form-next-copy")]')->length);
-        foreach ($copies as $copy) {
+        foreach ($copies as $index => $copy) {
+            $label = $xpath->query('.//td[h2[normalize-space()="Deliver to"]]/p[@class="delivery-copy-label"][not(following-sibling::*)]', $copy);
+            $this->assertSame(1, $label->length);
+            $this->assertSame(1, $xpath->query('./preceding-sibling::div[normalize-space()="975 Sample Receiving Road, Unit 4"]', $label->item(0))->length);
+            $this->assertSame($index, $xpath->query('./br', $label->item(0))->length);
+            $copyName = $xpath->evaluate('normalize-space(text()[1])', $label->item(0));
+            $this->assertSame($index === 0 ? 'Customer Copy' : 'Company Copy', $copyName);
+            if ($index === 1) $this->assertSame('SIGNATURE REQUIRED', $xpath->evaluate('normalize-space(br/following-sibling::text()[1])', $label->item(0)));
             $this->assertSame(1, $xpath->query('.//footer//div[contains(@class,"doc-registration")]', $copy)->length);
             $cells = $xpath->query('.//table[contains(@class,"delivery-products")]/tbody/tr[1]/td', $copy);
             $this->assertSame(8, $cells->length);
@@ -101,8 +108,18 @@ class OrderDeliveryDocumentsTest extends TestCase
         $f['customer']->update(['address'=>'Changed company office','delivery_address'=>['address'=>'Changed next delivery']]);
         $response=$this->get(route('admin.orders.delivery-print',$f['order']))->assertOk();
         foreach (['Deliver to','975 Sample Receiving Road, Unit 4','Sample Bakery &amp; Cafe','MMC-DELIVERY-QA',
-            '14 Nov 2026, 9:45 AM EST','241.3mm 104.775mm','Made in Italy.','Finished by you.'] as $text) $response->assertSee($text,false);
-        foreach (['Changed company office','Changed next delivery','100 Customer Head Office','Bill to','123.45'] as $text) $response->assertDontSee($text);
+            '14 Nov 2026, 9:45 AM EST','241.3mm 104.775mm'] as $text) $response->assertSee($text,false);
+        foreach (['Changed company office','Changed next delivery','100 Customer Head Office','Bill to','123.45','Customer Copy','Company Copy','SIGNATURE REQUIRED'] as $text) $response->assertDontSee($text);
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($response->getContent());
+        $xpath = new \DOMXPath($dom);
+        $artwork = $xpath->query('//img[@class="envelope-background"]');
+        $this->assertSame(1, $artwork->length);
+        $source = $artwork->item(0)->getAttribute('src');
+        $prefix = 'data:image/png;base64,';
+        $this->assertStringStartsWith($prefix, $source);
+        $this->assertSame(hash_file('sha256', resource_path('images/delivery/envelope.png')),
+            hash('sha256', base64_decode(substr($source, strlen($prefix)), true)));
     }
 
     public function test_pdf_downloads_have_exact_paper_sizes_and_do_not_change_order_data(): void

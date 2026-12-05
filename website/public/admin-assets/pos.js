@@ -13,7 +13,7 @@
     const customerForm=$('#pos-customer-form');
     const addressPicker=form.querySelector('[data-delivery-address]').deliveryAddressPicker;
     const schedulePicker=form.querySelector('[data-delivery-schedule]').deliverySchedulePicker;
-    let customerId=null, customerVersion=0, customerReady=false, frozenReceipt=null, cashPaymentStatus='paid';
+    let customerId=null, customerVersion=0, customerReady=false, orderDiscountBps=0, frozenReceipt=null, cashPaymentStatus='paid';
     let quote = null, submitting = false, reviewing = false, pendingScans = 0, frozenPayload = null;
     let drafts=null, products=null, draftBusy=false, confirmingCustomer=false;
     let quoteSerial=0, deliverySerial=0, deliveryTimer, deliveryOptionsDirty=false;
@@ -63,23 +63,18 @@
         customerReady=ready;
         if(!ready){
             $('#pos-customer-insights').hidden=true;
-            $('#pos-last-order').hidden=true;
+            setOrderDiscount(0);
         }
         products?.setEnabled();
         $('#review-sale').disabled=!ready||!cart.size;
         drafts?.refreshButtons();
     }
-    function renderLastOrder(order){
-        const container=$('#pos-last-order');
-        const details=make(order?.url?'a':'span',order?.number??'No orders yet');
-        if(order?.url) Object.assign(details,{href:order.url,target:'_blank',rel:'noopener'});
-        if(order){
-            const total=order.total_cents===null?'Pending':money(order.total_cents);
-            details.textContent=order.number+' · '+total;
-            details.title=[order.date,order.status].filter(Boolean).join(' · ');
-        }
-        container.replaceChildren(make('small','Last order'),details);
-        container.hidden=false;
+    function setOrderDiscount(basisPoints){
+        orderDiscountBps=Number(basisPoints)||0;
+        const label=$('#pos-customer-discount');
+        label.hidden=orderDiscountBps<=0;
+        label.textContent=label.hidden?'':MMCNumber.decimal(orderDiscountBps/100)+'% customer discount';
+        updateSubtotal();
     }
     function renderDueOrders(orders){
         const list=$('#pos-dues-orders');
@@ -108,14 +103,11 @@
         try{
             const data=await request(url);
             if(version!==customerVersion || data.customer_id!==customerId || !customerReady) return;
-            const tier=$('#pos-customer-tier'), profile=$('#pos-open-profile'), dues=data.last_month;
-            tier.textContent=data.tier_label;
-            tier.dataset.tier=data.tier;
+            const profile=$('#pos-open-profile'), dues=data.last_month;
             $('#pos-available-credit').textContent=data.credit_enabled?money(data.available_credit_cents):'Not enabled';
             profile.hidden=!data.profile_url;
             if(data.profile_url) profile.href=data.profile_url;
             else profile.removeAttribute('href');
-            renderLastOrder(data.last_order);
             $('#pos-open-dues').hidden=dues.amount_cents<=0;
             $('#pos-dues-warning-text').textContent=dues.label+' · '+money(dues.amount_cents)+' still due';
             $('#pos-dues-caption').textContent=money(dues.amount_cents)+' remaining on '+dues.count+' '+(dues.count===1?'order':'orders')+' placed in '+dues.label+' (Toronto time).';
@@ -258,7 +250,7 @@
                     }
                 });
             }
-            customerId=id;customerVersion++;customerGate(true);quote=null;
+            customerId=id;customerVersion++;customerGate(true);setOrderDiscount(profile.order_discount_bps);quote=null;
             form.elements.customer_id.value=id;
             const parts=profile.name.split(' ');form.elements.first_name.value=parts.shift();form.elements.last_name.value=parts.join(' ');
             for(const key of ['email','phone'])form.elements[key].value=profile[key]||'';
@@ -287,7 +279,13 @@
     }
     function updateSubtotal(){
         const subtotal=Array.from(cart.values()).reduce((total,line)=>total+line.quantity*saleUnitPrice(line),0);
-        $('#pos-subtotal').textContent=money(subtotal);
+        const discount=Math.round(subtotal*orderDiscountBps/10000);
+        const showDiscount=orderDiscountBps>0 && cart.size>0;
+        $('#pos-discount-breakdown').hidden=!showDiscount;
+        $('#pos-subtotal-before-discount').textContent=money(subtotal);
+        $('#pos-order-discount').textContent=money(discount?-discount:0);
+        $('#pos-subtotal-label').textContent=showDiscount?'Discounted subtotal':'Product subtotal';
+        $('#pos-subtotal').textContent=money(subtotal-discount);
     }
     function linePricingEditor(line, onUpdate){
         const editor=make('div',undefined,'pos-line-pricing');
@@ -475,7 +473,17 @@
             lines.append(row);
         });
         const totals=$('#quote-totals');totals.replaceChildren();
-        [['Product subtotal before overall discount',data.subtotal+(data.order_discount_cents||0)],['Admin special order discount *',-(data.order_discount_cents||0)],['Discounted subtotal',data.subtotal],[($('#fulfillment').value==='pickup'?'Pick up':'Delivery')+(data.delivery_route?.delivery_service_name?' · '+data.delivery_route.delivery_service_name:''),data.delivery],['Tax ('+MMCNumber.decimal(data.tax_percent)+'%)',data.tax],['Total (CAD)',data.total]].forEach(([label,value])=>{
+        const discount=data.order_discount_cents||0;
+        const rows=discount?[
+            ['Product subtotal before overall discount',data.subtotal+discount],['Additional order discount',-discount],['Discounted subtotal',data.subtotal]
+        ]:[['Product subtotal',data.subtotal]];
+        const service=data.delivery_route?.delivery_service_name;
+        rows.push([$('#fulfillment').value==='pickup'?'Pick up':service?'Delivery fee · '+service:'Delivery fee',data.delivery]);
+        if(data.delivery>0){
+            rows.push(['Delivery tax ('+MMCNumber.decimal(data.delivery_tax_percent)+'%)',data.delivery_tax],['Delivery incl. tax',data.delivery+data.delivery_tax]);
+        }
+        rows.push(['Product tax ('+MMCNumber.decimal(data.tax_percent)+'%)',data.product_tax],['Total (CAD)',data.total]);
+        rows.forEach(([label,value])=>{
             const row=make('div');row.append(make('span',label),make('span',money(value)));totals.append(row);
         });
         $('#complete-button').textContent='Place order · '+money(data.total);
@@ -486,7 +494,7 @@
         const method=form.elements.payment_method.value,manual=['etransfer','cheque'].includes(method),credit=method==='credit';
         form.elements.payment_status.disabled=method!=='cash';
         form.elements.payment_status.querySelector('[value=unpaid]').disabled=false;
-        form.elements.payment_status.querySelector('[value=unpaid]').textContent=credit?'Unpaid · On Credit':manual?'Unpaid · Awaiting Admin Verification':'Unpaid · collect on '+($('#fulfillment').value==='pickup'?'pickup':'delivery');
+        form.elements.payment_status.querySelector('[value=unpaid]').textContent=credit?'Unpaid · Line of Credit':manual?'Unpaid · Awaiting Admin Verification':'Unpaid · collect on '+($('#fulfillment').value==='pickup'?'pickup':'delivery');
         form.elements.payment_status.value=method==='cash'?cashPaymentStatus:'unpaid';
         $('#pos-transfer-upload').hidden=!manual;
         $('#pos-etransfer-account').hidden=method!=='etransfer';
@@ -614,7 +622,7 @@
         blocked:()=>confirmingCustomer||reviewing||submitting||!!frozenPayload||pendingScans>0||success.open,
         hasCart:()=>cart.size>0,
         setBusy(value){
-            draftBusy=value;customerForm.inert=value;$('.pos-layout').inert=value;form.inert=value;$('#pos-recommendations').inert=value||!customerReady;
+            draftBusy=value;customerForm.inert=value;$('.pos-layout').inert=value;form.inert=value;
             if(value){stopCamera();quoteSerial++;deliverySerial++;clearTimeout(deliveryTimer);}
         },
         capture:()=>({customer_id:customerId,items:items(),fulfillment:$('#fulfillment').value,stage:checkout.open?'checkout':'cart',...products.snapshot(),
@@ -632,7 +640,7 @@
                 option.dataset.profile=JSON.stringify(profile);customerSelect.value=String(profile.id);syncCustomerPicker();
                 customerId=profile.id;form.elements.customer_id.value=profile.id;
                 const parts=profile.name.split(' ');form.elements.first_name.value=parts.shift();form.elements.last_name.value=parts.join(' ');form.elements.email.value=profile.email||'';
-                addressPicker.setCustomer(profile);customerGate(true);
+                addressPicker.setCustomer(profile);customerGate(true);setOrderDiscount(profile.order_discount_bps);
                 const summary=$('#pos-customer-summary');summary.textContent=customerBusinessPrefix(profile)+profile.name;
                 window.mmcBusinessCustomerIcon.append(summary,profile.account_type);$('#confirm-customer').textContent='Customer selected';
                 loadCustomerInsights();

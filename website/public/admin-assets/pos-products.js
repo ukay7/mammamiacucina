@@ -3,14 +3,13 @@ window.MmcPosProducts=function(app,adapter){
     const $=s=>app.querySelector(s),shelf=$('#pos-results'),input=$('#product-search'),dialog=$('#pos-product-details');
     const money=c=>new Intl.NumberFormat('en-CA',{style:'currency',currency:'CAD'}).format(c/100);
     const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
-    let category='',serial=0,detailSerial=0,suggestionSerial=0,timer,nextPage=null,total=0,loading=false,exactResults=false;
+    let category='',serial=0,detailSerial=0,timer,nextPage=null,total=0,loading=false,exactResults=false;
     const products=new Map(),quantities=new Map();
     const status=text=>$('#pos-result-status').textContent=text;
     const available=p=>p.active&&p.unit_cents!==null&&p.unit_cents>=0&&(p.stock===null||Number(p.stock)>=1);
     const unavailable=p=>!p.active?'Inactive':p.unit_cents===null||p.unit_cents<0?'Price unavailable':'Out of stock';
     function setEnabled(){
         app.querySelectorAll('.pos-product-toolbar input,.pos-product-toolbar button,.pos-category-strip button').forEach(e=>e.disabled=!adapter.ready());
-        $('#pos-recommendations').inert=!adapter.ready();
     }
     function chooseCategory(value){
         category=String(value||'');
@@ -62,51 +61,23 @@ window.MmcPosProducts=function(app,adapter){
         });
         stepper.append(node('span','Qty'),minus,qty,plus);box.append(stepper,add,message);sync();return box;
     }
-    function productRow(p,kind){
-        const row=node('article',undefined,'pos-recommendation-item');
-        if(kind==='browse'){
-            row.classList.add('pos-browse-item');
-            row.dataset.productId=p.id;
-        }else row.dataset.recommendProductId=p.id;
+    function productRow(p){
+        const row=node('article',undefined,'pos-recommendation-item pos-browse-item');
+        row.dataset.productId=p.id;
         const info=node('button',undefined,'pos-recommendation-image');info.type='button';info.title='View '+p.name;info.setAttribute('aria-label','View details for '+p.name);
         if(p.image){const image=node('img');image.src=p.image;image.alt='';image.loading='lazy';image.onerror=()=>image.remove();info.append(image);}
         const icon=node('i',undefined,'fas fa-info');icon.setAttribute('aria-hidden','true');info.append(icon);info.onclick=()=>details(p);
         const identity=node('div'),title=node('div',p.name,'pos-recommendation-name');title.title=p.name;
-        let metric;
-        if(kind==='browse'){
-            metric=['Item '+(p.code||p.barcode||'#'+p.id), available(p)?stock(p):unavailable(p)].join(' · ');
-            if(p.pack) identity.title=p.pack;
-        }else if(kind==='frequent'){
-            metric='In '+p.order_count+' completed '+(p.order_count===1?'order':'orders');
-        }else{
-            metric=MMCNumber.decimal(p.stock,'quantity')+(p.uom?' '+p.uom:'')+' in stock · '+MMCNumber.decimal(p.sold_units,'quantity')+' sold';
-        }
+        const metric=['Item '+(p.code||p.barcode||'#'+p.id), available(p)?stock(p):unavailable(p)].join(' · ');
+        if(p.pack) identity.title=p.pack;
         identity.append(title,node('small',metric,'pos-recommendation-metric'));
         row.append(info,identity,quantityControl(p));return row;
     }
-    function clearSuggestions(message='Select a customer to see suggestions and their prices.'){
-        suggestionSerial++;$('#pos-recommendation-retry').hidden=true;
-        for(const id of ['#pos-favourites','#pos-stock-suggestions'])$(id).replaceChildren(node('p',message,'pos-recommendation-empty'));
-    }
-    async function loadSuggestions(){
-        if(!adapter.ready())return;
-        clearSuggestions('Finding suggestions…');const ticket=suggestionSerial,customer=adapter.customerId();
-        const url=new URL($('#pos-recommendations').dataset.url,location.href);url.searchParams.set('customer_id',customer);
-        try{
-            const data=await adapter.request(url);
-            if(ticket!==suggestionSerial||customer!==adapter.customerId()||!adapter.ready())return;
-            for(const [key,id,empty] of [['frequent','#pos-favourites','No available favourites yet. Products appear here from completed orders.'],['slow','#pos-stock-suggestions','No excess-stock products to suggest right now.']]){
-                const list=$(id);list.replaceChildren(...data[key].map(p=>productRow(p,key)));
-                if(!data[key].length)list.append(node('p',empty,'pos-recommendation-empty'));
-            }
-        }catch(e){if(ticket!==suggestionSerial)return;clearSuggestions('Suggestions could not be loaded. You can still browse products below.');$('#pos-recommendation-retry').hidden=false;}
-    }
-    $('#pos-recommendation-retry').onclick=loadSuggestions;
     function render(data,append=false){
         const previousCount=products.size;
         if(!append){products.clear();shelf.replaceChildren();shelf.scrollTop=0;}
         shelf.querySelector('.pos-product-more')?.remove();
-        data.products.forEach(p=>{if(!products.has(p.id)){products.set(p.id,p);shelf.append(productRow(p,'browse'));}});
+        data.products.forEach(p=>{if(!products.has(p.id)){products.set(p.id,p);shelf.append(productRow(p));}});
         nextPage=data.next_page;total=data.total??products.size;
         if(!products.size)shelf.append(node('p','No products found. Try another name, code or category.','pos-empty'));
         if(nextPage){
@@ -152,8 +123,7 @@ window.MmcPosProducts=function(app,adapter){
             $('#pos-product-detail-body').replaceChildren(summary,facts);
             const actions=$('#pos-product-detail-actions');actions.replaceChildren(quantityControl(product,()=>{
                 dialog.close();if(products.has(product.id))products.set(product.id,product);
-                shelf.querySelector('[data-product-id="'+product.id+'"]')?.replaceWith(productRow(product,'browse'));
-                app.querySelectorAll('[data-recommend-product-id="'+product.id+'"] .pos-product-buy').forEach(control=>control.replaceWith(quantityControl(product)));
+                shelf.querySelector('[data-product-id="'+product.id+'"]')?.replaceWith(productRow(product));
             }));actions.hidden=false;
         }catch(e){if(ticket===detailSerial)$('#pos-product-detail-body').replaceChildren(node('p',e.message,'pos-error'));}
     }
@@ -162,12 +132,12 @@ window.MmcPosProducts=function(app,adapter){
     input.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.repeat)e.preventDefault();});
     input.oninput=()=>{clearTimeout(timer);serial++;timer=setTimeout(()=>load(),250);};
     $('#pos-categories').onclick=e=>{const button=e.target.closest('[data-category]');if(!button||!adapter.canEdit())return;chooseCategory(button.dataset.category);load();};
-    function reset(){serial++;detailSerial++;clearSuggestions();clearTimeout(timer);loading=false;products.clear();quantities.clear();input.value='';chooseCategory('');nextPage=null;total=0;dialog.close();shelf.replaceChildren(node('p','Select a customer to browse their products and prices.','pos-empty'));status('Select a customer to browse products.');$('#pos-pricing-label').textContent='Select a customer';}
+    function reset(){serial++;detailSerial++;clearTimeout(timer);loading=false;products.clear();quantities.clear();input.value='';chooseCategory('');nextPage=null;total=0;dialog.close();shelf.replaceChildren(node('p','Select a customer to browse their products and prices.','pos-empty'));status('Select a customer to browse products.');$('#pos-pricing-label').textContent='Select a customer';}
     return {setEnabled,reset,
-        show(data){serial++;loading=false;chooseCategory('');input.value='';render(data);$('#pos-pricing-label').textContent=(data.customer.account_type==='business'?'Business':'Individual')+' pricing';loadSuggestions();},
+        show(data){serial++;loading=false;chooseCategory('');input.value='';render(data);$('#pos-pricing-label').textContent=(data.customer.account_type==='business'?'Business':'Individual')+' pricing';},
         scan(code){if(!adapter.canEdit())return;input.value=code;chooseCategory('');load({exact:true});},
         snapshot:()=>({product_search:input.value,product_category:category?Number(category):null}),
-        restore(state,profile){input.value=state.product_search||'';chooseCategory(state.product_category);$('#pos-pricing-label').textContent=profile?(profile.account_type==='business'?'Business':'Individual')+' pricing':'Select a customer';loadSuggestions();},
+        restore(state,profile){input.value=state.product_search||'';chooseCategory(state.product_category);$('#pos-pricing-label').textContent=profile?(profile.account_type==='business'?'Business':'Individual')+' pricing':'Select a customer';},
         reload:()=>load()
     };
 };

@@ -64,12 +64,22 @@ class GeneralSetting extends Model
 
     public function taxFor(int $subtotalCents):int
     {
-        return intdiv($subtotalCents * $this->tax_basis_points + 5000, 10000);
+        return self::taxAtRate($subtotalCents, $this->tax_basis_points);
+    }
+
+    public function deliveryTaxFor(int $deliveryCents): int
+    {
+        return self::taxAtRate($deliveryCents, $this->delivery_tax_basis_points);
+    }
+
+    public static function taxAtRate(int $cents, int $rate): int
+    {
+        return intdiv($cents * $rate + 5000, 10000);
     }
 
     protected function casts(): array
     {
         return ['contact_links' => 'array', 'show_email' => 'boolean', 'show_phone' => 'boolean', 'opening_hours' => 'array', 'delivery_cents' => 'integer', 'tax_basis_points' => 'integer', 'revision' => 'integer',
-            'invoice_eft_transit' => 'encrypted', 'invoice_eft_institution' => 'encrypted', 'invoice_eft_account' => 'encrypted'];
+            'delivery_tax_basis_points' => 'integer', 'invoice_eft_transit' => 'encrypted', 'invoice_eft_institution' => 'encrypted', 'invoice_eft_account' => 'encrypted'];
     }
 }

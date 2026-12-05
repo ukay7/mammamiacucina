@@ -108,7 +108,7 @@ class CustomerEmails
         ] : null;
         if ($document) {
             $theme = app(DocumentTheme::class);
-            $document['doc'] = $theme->order($order, receipt: $settlement);
+            $document['doc'] = $theme->order($order, receipt: $settlement, asConfirmation: $type === 'order_confirmation');
             if ($type === 'payment_received') {
                 $document['doc'] = $theme->receiptPaymentFields($order, $settlement, $amount) + $document['doc'];
                 $document['doc']['title'] = 'Payment Receipt';

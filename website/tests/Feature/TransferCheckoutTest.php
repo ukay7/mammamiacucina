@@ -64,7 +64,7 @@ class TransferCheckoutTest extends TestCase
         $order=Order::firstOrFail();
         $this->assertSame('parked_admin',$order->status);
         $this->assertSame('unpaid',$order->payment_status);
-        $this->assertEquals(2600,$order->final_total_cents);
+        $this->assertEquals(2665,$order->final_total_cents);
         $this->assertDatabaseCount('payments',0);
         $this->get('/order-success')->assertOk()->assertSee('Upload a receipt or cheque photo');
         $this->get(route('customer.order',$order))->assertOk()->assertSee('Upload receipt');

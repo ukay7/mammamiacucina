@@ -54,24 +54,27 @@ class CustomerAlternateEmailTest extends TestCase
         return $order;
     }
 
-    public function test_customer_can_request_alternate_email_changes_without_changing_login_or_other_accounts(): void
+    public function test_customer_can_view_alternate_email_and_staff_can_review_existing_requests(): void
     {
         $user = $this->customer();
         $other = $this->customer(['email' => 'other@example.test']);
         $before = $user->only(['email', 'email_verified_at', 'account_type', 'role_id']);
         $url = route('customer.profile.update');
-        $this->actingAs($user)->get(route('customer.profile'))->assertOk()->assertSee('Alternate email address (optional)')->assertSee('copy@example.test');
+        $this->actingAs($user)->get(route('customer.profile'))->assertOk()->assertSee('Alternate email')->assertSee('copy@example.test')->assertDontSee('Request profile changes');
         $this->put($url, ['name' => $user->name, 'phone' => $user->phone, 'alternate_email' => '  New.Copy@Example.test  ',
-            'email' => 'hijack@example.test', 'email_verified_at' => null, 'user_id' => $other->id])->assertSessionHasNoErrors();
+            'email' => 'hijack@example.test', 'email_verified_at' => null, 'user_id' => $other->id])->assertForbidden();
+        $this->assertDatabaseCount('customer_profile_requests', 0);
+        $profiles = app(\App\Services\CustomerProfileChanges::class);
+        $profiles->submit($user, $user->customerRecord(), ['alternate_email' => '  New.Copy@Example.test  ']);
         $change = $user->customerRecord()->profileRequests()->sole();
         $this->assertSame('copy@example.test', $user->customerRecord()->alternate_email);
         $this->actingAs($this->admin())->patch(route('admin.profile-requests.review', $change), ['status' => 'approved'])->assertSessionHasNoErrors();
         $this->assertSame('new.copy@example.test', $user->customerRecord()->alternate_email);
         $this->assertEquals($before, $user->fresh()->only(array_keys($before)));
         $this->assertSame('copy@example.test', $other->customerRecord()->alternate_email);
-        $this->actingAs($user)->put($url, ['name' => $user->name, 'phone' => $user->phone])->assertSessionHasErrors('profile');
+        $this->actingAs($user)->put($url, ['name' => $user->name, 'phone' => $user->phone])->assertForbidden();
         $this->assertSame('new.copy@example.test', $user->customerRecord()->alternate_email);
-        $this->put($url, ['name' => $user->name, 'phone' => $user->phone, 'alternate_email' => ''])->assertSessionHasNoErrors();
+        $profiles->submit($user, $user->customerRecord(), ['alternate_email' => null]);
         $this->assertSame('new.copy@example.test', $user->customerRecord()->alternate_email);
         $clear = $user->customerRecord()->profileRequests()->where('status', 'pending')->sole();
         $this->actingAs($this->admin())->patch(route('admin.profile-requests.review', $clear), ['status' => 'approved'])->assertSessionHasNoErrors();
@@ -98,17 +101,15 @@ class CustomerAlternateEmailTest extends TestCase
         $this->assertNull($customer->fresh()->alternate_email);
     }
 
-    public function test_invalid_alternates_are_rejected_by_both_editors_without_partial_saves(): void
+    public function test_invalid_alternates_are_rejected_by_staff_editor_without_partial_saves(): void
     {
         $user = $this->customer();
-        foreach ([$user, $this->admin()] as $actor) {
-            $this->actingAs($actor);
-            $url = $actor->isCustomer() ? route('customer.profile.update') : route('admin.customers.update', $user->customerRecord());
-            foreach (['not-an-email', 'one@example.test,two@example.test', "copy@example.test\r\nBcc: other@example.test", str_repeat('a', 256).'@example.test', ['copy@example.test']] as $invalid) {
-                $this->put($url, ['name' => 'Should not save', 'phone' => '123', 'alternate_email' => $invalid])->assertSessionHasErrors('alternate_email');
-                $this->assertSame('copy@example.test', $user->customerRecord()->alternate_email);
-                $this->assertSame('Alternate Buyer', $user->fresh()->name);
-            }
+        $this->actingAs($this->admin());
+        $url = route('admin.customers.update', $user->customerRecord());
+        foreach (['not-an-email', 'one@example.test,two@example.test', "copy@example.test\r\nBcc: other@example.test", str_repeat('a', 256).'@example.test', ['copy@example.test']] as $invalid) {
+            $this->put($url, ['name' => 'Should not save', 'phone' => '123', 'alternate_email' => $invalid])->assertSessionHasErrors('alternate_email');
+            $this->assertSame('copy@example.test', $user->customerRecord()->alternate_email);
+            $this->assertSame('Alternate Buyer', $user->fresh()->name);
         }
     }
 

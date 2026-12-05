@@ -7,7 +7,7 @@
     <section class="panel account-tile"><span>Approved credit limit</span><strong>{{ $money($customer->credit_limit_cents) }}</strong>
         @if($customer->overage_cents)<small>Additional allowance {{ $money($customer->overage_cents) }}</small>@endif
     </section>
-    <section class="panel account-tile"><span>Credit used</span><strong>{{ $money($credit['used']) }}</strong><small>Outstanding orders placed on credit</small></section>
+    <section class="panel account-tile"><span>Credit used</span><strong>{{ $money($credit['used']) }}</strong><small>Outstanding orders placed using a Line of Credit</small></section>
     <section class="panel account-tile"><span>Available credit</span><strong>{{ $money($credit['available']) }}</strong></section>
     <section class="panel account-tile"><span>General order discount</span><strong>{{ $customer->order_discount_bps / 100 }}%</strong><small>Applied to eligible product subtotals</small></section>
 </div>

@@ -5,10 +5,6 @@
 <section class="panel panel-content account-hero">
     <p>Review operating records and the imported CAD ledger.</p>
     <a class="btn btn-outline-primary" href="{{ route('admin.accounting.statements.index') }}">Customer Statements</a>
-    @php($reconciliation = \App\Services\AdminNavigation::nodes()['access.admin.payment-reconciliation.index'])
-    @if(\App\Services\AdminNavigation::allowed(auth()->user(), $reconciliation))
-        <a class="btn btn-primary" href="{{ route('admin.payment-reconciliation.index') }}">Payment Reconciliation</a>
-    @endif
 </section>
 <div class="account-grid">
     @foreach(\App\Services\AccountingReports::REPORTS as $kind => $label)

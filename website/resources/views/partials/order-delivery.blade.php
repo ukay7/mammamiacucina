@@ -10,4 +10,10 @@
 @else
 <p>Delivery charge: {{ $order->delivery_cents===null?'To be confirmed':'CAD '.number_format($order->delivery_cents/100,2) }}<br><small>No courier service or origin was recorded for this order.</small></p>
 @endif
+@if($order->delivery_cents > 0 && $order->delivery_tax_basis_points !== null && $order->delivery_tax_cents !== null)
+<p>
+    <strong>Delivery tax ({{ \App\Support\NumberDisplay::decimal($order->delivery_tax_basis_points / 100, trim: true) }}%):</strong> CAD {{ number_format($order->delivery_tax_cents / 100, 2) }}<br>
+    <strong>Delivery incl. tax:</strong> CAD {{ number_format($order->delivery_total_cents / 100, 2) }}
+</p>
+@endif
 </section>

@@ -36,8 +36,8 @@ class AccountingController extends Controller
         ];
         $filters = array_filter($request->validate(array_intersect_key($rules, array_flip($active)) + ['format' => 'nullable|in:csv,print']),
             fn ($value) => $value !== null);
-        $filters['from'] ??= BusinessTime::today()->startOfMonth()->toDateString();
         $filters['to'] ??= BusinessTime::today()->toDateString();
+        $filters['from'] ??= CarbonImmutable::parse($filters['to'], BusinessTime::zone())->subDays(29)->toDateString();
         if (in_array('from', $active) && ($filters['to'] < $filters['from']
             || CarbonImmutable::parse($filters['from'])->diffInDays(CarbonImmutable::parse($filters['to'])) > 366)) {
             throw ValidationException::withMessages(['to' => 'Choose an ordered date range of up to 367 calendar days.']);

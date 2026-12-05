@@ -285,7 +285,8 @@ class OrderController extends Controller
         $this->readable($order, includeIncoming: false);
         $request->validate(['download' => 'nullable|boolean']);
         $pdf = $request->boolean('download');
-        $doc = app(\App\Services\OrderDeliveryDocuments::class)->data($order, $envelope);
+        $documents = app(\App\Services\OrderDeliveryDocuments::class);
+        $doc = $documents->data($order, $envelope);
         $html = view($envelope ? 'documents.delivery-envelope' : 'documents.delivery-form', [
             'doc' => $doc, 'pdf' => $pdf, 'backUrl' => route('admin.orders.show', $order),
             'downloadUrl' => $request->url().'?download=1',
@@ -296,9 +297,13 @@ class OrderController extends Controller
         abort_unless(extension_loaded('gd'), 503, 'PHP GD must be enabled before rendering document logos.');
         $renderer = new \Dompdf\Dompdf(new \Dompdf\Options([
             'isRemoteEnabled' => false, 'isPhpEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'defaultMediaType' => 'print',
+            'pdfBackend' => 'CPDF',
         ]));
         $renderer->loadHtml($html);
         $renderer->setPaper($envelope ? \App\Services\OrderDeliveryDocuments::ENVELOPE_PAPER : 'A4');
+        if ($envelope) {
+            $documents->applyEnvelopeBackground($renderer);
+        }
         $renderer->render();
         $filename = ($envelope ? 'delivery-envelope-' : 'delivery-form-').\Illuminate\Support\Str::slug($order->number).'.pdf';
         return response($renderer->output())->withHeaders($headers + ['Content-Type' => 'application/pdf',

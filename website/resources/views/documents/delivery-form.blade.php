@@ -4,12 +4,14 @@
 @include('documents.style')
 <style>
 .doc-delivery-form .doc-lines thead th:nth-child(1){width:5%}.doc-delivery-form .doc-lines thead th:nth-child(2){width:6%}.doc-delivery-form .doc-lines thead th:nth-child(3){width:12%}.doc-delivery-form .doc-lines thead th:nth-child(4){width:29%}.doc-delivery-form .doc-lines thead th:nth-child(5){width:13%}.doc-delivery-form .doc-lines thead th:nth-child(6){width:13%}.doc-delivery-form .doc-lines thead th:nth-child(7){width:15%}.doc-delivery-form .doc-lines thead th:nth-child(8){width:7%}
-.delivery-name{font-size:15px;font-weight:bold}.delivery-line{white-space:pre-line;word-wrap:break-word}.delivery-meta{margin:10px 0;color:#645346}.delivery-quantity{text-align:right!important;font-weight:bold}.doc-delivery-form .doc-footer{margin-top:16px}.delivery-schedule{font-weight:bold;margin-top:7px}.doc-delivery-form .doc-info td{word-wrap:break-word}
+.delivery-name{font-size:15px;font-weight:bold}.delivery-line{white-space:pre-line;word-wrap:break-word}.delivery-meta{margin:6px 0;color:#645346}.delivery-quantity{text-align:right!important;font-weight:bold}.delivery-schedule{font-weight:bold;margin:4px 0 0}.doc-delivery-form .doc-info td{word-wrap:break-word}
 .doc-delivery-form .doc-lines{font-size:9px;line-height:1.35}.doc-delivery-form .doc-lines th{font-size:8px}.doc-delivery-form .doc-lines td,.doc-delivery-form .doc-lines th{padding:5px 4px;word-wrap:break-word;vertical-align:middle}.doc-delivery-form .doc-product-image{width:24px;height:24px;border-radius:2px}.doc-delivery-form .doc-product-no-image{width:24px;min-height:24px;font-size:6px;padding-top:5px;border-radius:2px}.delivery-number{text-align:center}.delivery-code{font-size:8px}
-.doc-delivery-form .doc-info td{padding:10px;font-size:10px;line-height:1.4}.doc-delivery-form .doc-info{margin-bottom:10px}.doc-delivery-form .doc-box{padding:10px}.doc-delivery-form .doc-footer{margin-top:12px;padding-top:7px}
+.doc-delivery-form .doc-info td{padding:8px 10px;font-size:10px;line-height:1.4}.doc-delivery-form .doc-info{margin-bottom:8px}.doc-delivery-form .doc-box{padding:8px 10px}.doc-delivery-form .doc-footer{margin-top:9px;padding-top:7px}
 .doc-delivery-form .doc-lines .delivery-quantity-total>*{background:#f7f0e6;border-top:1px solid #b98c45;font-size:9px}
 .doc-delivery-form .doc-lines .delivery-quantity-total th{text-align:center}
 .delivery-completion{page-break-inside:avoid}
+.doc-delivery-form .handover{margin-top:12px}
+.delivery-copy-label{color:#8e0718;font-weight:bold;line-height:1.15;margin:3px 0 0}
 @media print{.delivery-form-next-copy{break-before:page;page-break-before:always}}
 @if(!empty($pdf))body{background:#fff}.document{margin:0;padding:0;max-width:none}.doc-toolbar{display:none}@endif
 </style></head><body>
@@ -25,6 +27,13 @@
 @forelse($doc['destination'] as $line)<div class="delivery-line">{{ $line }}</div>@empty<div>Address not recorded</div>@endforelse
 @if($doc['schedule'])<p class="delivery-schedule">Delivery date &amp; time<br>{{ $doc['schedule'] }}</p>@endif
 @foreach($doc['route'] as $label=>$value)<div class="delivery-line"><strong>{{ $label }}:</strong> {{ $value }}</div>@endforeach
+<p class="delivery-copy-label">
+    @if($copy === 1)
+        Customer Copy
+    @else
+        Company Copy<br>SIGNATURE REQUIRED
+    @endif
+</p>
 </td></tr></table>
 <p class="delivery-meta"><strong>{{ $doc['fulfillment'] }}</strong> &middot; {{ $doc['status'] }} &middot; {{ $doc['source'] }}</p>
 <table class="doc-lines delivery-products"><thead><tr><th>Serial<br>No.</th><th>Photo</th><th>Item code</th><th>Premium Marketing Name</th><th class="delivery-number">Net carton<br>weight (kg)</th><th class="delivery-number">Pack<br>Weight (kg)</th><th class="delivery-number">Pieces<br>per carton</th><th class="delivery-quantity">Qty</th></tr></thead><tbody>

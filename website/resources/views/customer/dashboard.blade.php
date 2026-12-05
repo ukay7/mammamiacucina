@@ -15,7 +15,6 @@
 <div class="account-grid account-metrics">
     <a class="panel account-tile" href="{{ route('customer.invoices') }}"><span>Outstanding invoices</span><strong>{{ $money($outstanding) }}</strong><small>View invoices and make a payment</small></a>
     <a class="panel account-tile" href="{{ route('customer.credit') }}"><span>Available credit</span><strong>{{ $money($credit['available']) }}</strong><small>View your credit and discount</small></a>
-    <a class="panel account-tile" href="{{ route('customer.receipts') }}"><span>Payment records</span><strong>Receipts</strong><small>View and download your receipts</small></a>
     <a class="panel account-tile" href="{{ route('customer.support.index') }}"><span>Need help?</span><strong>Customer Service</strong><small>Start or view a conversation</small></a>
 </div>
 <section class="panel panel-content">

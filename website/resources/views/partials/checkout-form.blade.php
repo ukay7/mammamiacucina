@@ -1,5 +1,11 @@
+@php
+    $initialPickup = old('fulfillment') === 'pickup';
+    $awaitingDeliveryQuote = !$initialPickup && $settings->matrix_delivery_enabled;
+    $showDeliveryTax = !$initialPickup && !$awaitingDeliveryQuote && $charges['delivery'] > 0;
+    $initialTotal = $cart['total'] + $charges['tax'] + ($initialPickup ? 0 : $charges['delivery'] + $charges['delivery_tax']);
+@endphp
 @if($errors->any())<div class="mmc-panel mmc-error-alert" role="alert"><p>Please check the following:</p><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul><a href="{{ route('theme.cart') }}">Review your cart</a></div>@endif
-<form class="mmc-cart-layout mmc-form" method="post" enctype="multipart/form-data" action="{{ route('checkout.store') }}" data-place-order data-base-total="{{ $cart['total']+$charges['tax'] }}" data-flat-delivery="{{ $charges['delivery'] }}">
+<form class="mmc-cart-layout mmc-form" method="post" enctype="multipart/form-data" action="{{ route('checkout.store') }}" data-place-order data-base-total="{{ $cart['total']+$charges['tax'] }}" data-flat-delivery="{{ $charges['delivery'] }}" data-flat-delivery-tax="{{ $charges['delivery_tax'] }}" data-delivery-tax-rate="{{ $charges['delivery_tax_rate'] }}">
 @csrf<input type="hidden" name="checkout_token" value="{{ $token }}">
 <section class="mmc-panel"><h2>Customer & Delivery Details</h2><div class="mmc-form-grid">
 @foreach(['first_name'=>['First name','given-name',100],'last_name'=>['Last name','family-name',100],'email'=>['Email address','email',255],'phone'=>['Phone number','tel',40]] as $key=>$field)
@@ -28,8 +34,19 @@
         </div>
     @endforeach
 </div>
-@if($cart['order_discount_cents'])<p><abbr tabindex="0" title="Admin special discount for your account">* Additional order discount</abbr>: −&#36;{{ number_format($cart['order_discount_cents']/100,2) }}</p>@endif<div class="mmc-checkout-charges"><div class="mmc-checkout-subtotal"><strong>Product subtotal <small>(CAD)</small></strong><strong>${{ number_format($cart['total']/100,2) }}</strong></div><div><span id="checkout-delivery-label">Delivery</span><span id="checkout-delivery-amount">{{ $settings->matrix_delivery_enabled?'Select a service':'$'.number_format($charges['delivery']/100,2) }}</span></div><div><span>Tax ({{ number_format($charges['rate']/100,2) }}%)</span><span>${{ number_format($charges['tax']/100,2) }}</span></div></div>
-<div class="mmc-checkout-total"><div><strong>Total amount</strong><small>CAD · Includes delivery and tax</small></div><strong id="checkout-grand-total">{{ $settings->matrix_delivery_enabled?'Awaiting delivery quote':'$'.number_format(($cart['total']+$charges['delivery']+$charges['tax'])/100,2) }}</strong></div>
+@if($cart['order_discount_cents'])<p><abbr tabindex="0" title="Admin special discount for your account">* Additional order discount</abbr>: −&#36;{{ number_format($cart['order_discount_cents']/100,2) }}</p>@endif
+<div class="mmc-checkout-charges">
+    <div class="mmc-checkout-subtotal"><strong>Product subtotal <small>(CAD)</small></strong><strong>${{ number_format($cart['total']/100,2) }}</strong></div>
+    <div><span id="checkout-delivery-label">{{ $initialPickup ? 'Pick up' : 'Delivery' }}</span><span id="checkout-delivery-amount">{{ $awaitingDeliveryQuote ? 'Select a service' : '$'.number_format(($initialPickup ? 0 : $charges['delivery'])/100,2) }}</span></div>
+    <div><span>Product tax ({{ number_format($charges['rate']/100,2) }}%)</span><span>${{ number_format($charges['tax']/100,2) }}</span></div>
+    <div data-checkout-delivery-tax @style(['display:none' => !$showDeliveryTax])>
+        <span>Delivery tax (<span data-delivery-tax-rate>{{ number_format($charges['delivery_tax_rate']/100,2) }}</span>%)</span><span data-delivery-tax-amount>${{ number_format($charges['delivery_tax']/100,2) }}</span>
+    </div>
+    <div data-checkout-delivery-total @style(['display:none' => !$showDeliveryTax])>
+        <span>Delivery incl. tax</span><span data-delivery-total-amount>${{ number_format(($charges['delivery']+$charges['delivery_tax'])/100,2) }}</span>
+    </div>
+</div>
+<div class="mmc-checkout-total"><div><strong>Total amount</strong><small>CAD · Includes delivery and tax</small></div><strong id="checkout-grand-total">{{ $awaitingDeliveryQuote ? 'Awaiting delivery quote' : '$'.number_format($initialTotal/100,2) }}</strong></div>
 <div class="mmc-payment-options"><label for="checkout-payment">How would you like to pay?</label>
 <select id="checkout-payment" class="form-control" name="payment_method" required>
 @php

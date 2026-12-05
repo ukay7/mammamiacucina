@@ -124,7 +124,7 @@ class DocumentTheme {
  private function taxLabel(array $order): string
  {
   $rate = $order['tax_basis_points'] ?? null;
-  $tax = (int) ($order['tax_cents'] ?? 0);
+  $tax = (int) ($order['tax_cents'] ?? 0) - (int) ($order['delivery_tax_cents'] ?? 0);
   // An older snapshot or a manual override can have an amount without a matching rate.
   if (!$rate || $tax <= 0 || intdiv((int) ($order['subtotal_cents'] ?? 0) * (int) $rate + 5000, 10000) !== $tax) {
    return 'GST/HST';
@@ -160,11 +160,11 @@ class DocumentTheme {
   return $doc;
  }
 
- public function order(Order $order,?\App\Models\CustomerInvoice $invoice=null,?OrderSettlement $receipt=null,int $additionalDeliveryCents=0):array {
+ public function order(Order $order,?\App\Models\CustomerInvoice $invoice=null,?OrderSettlement $receipt=null,int $additionalDeliveryCents=0,bool $asConfirmation=false):array {
   $order->loadMissing('items','customer','payment','settlements');$money=fn($n)=>$n===null?'To be confirmed':'$'.number_format($n/100,2);
   $snapshot=$invoice?->snapshot;$o=$snapshot['order']??$order->getAttributes();$items=$snapshot['items']??$order->items->toArray();$c=$order->customer;
   $images=app(DocumentProductImages::class)->forItems($items);
-  $isReceipt=$receipt || ($order->source==='pos' && $order->collected_cents>0 && !$invoice);
+  $isReceipt=$receipt || (!$asConfirmation && $order->source==='pos' && $order->collected_cents>0 && !$invoice);
   $title=$invoice?'Invoice':($isReceipt?($receipt?->amount_cents<0?'Refund Receipt':'Payment Receipt'):'Order Confirmation');
   $adjustment=$receipt && in_array($receipt->kind,['reversal','bounced_cheque','correction_debit','correction_credit'],true);
   if($adjustment)$title=in_array($receipt->kind,['reversal','bounced_cheque'],true)?'Payment Reversal':'Payment Correction';
@@ -172,11 +172,16 @@ class DocumentTheme {
   $summary=['This document'=>$money($invoice?->total_cents??($receipt?->amount_cents??$order->final_total_cents)),'Net received on order'=>$money($order->net_received_cents),'Order balance due'=>$money(max(0,$order->balance_cents))];
   if($c){$b=app(CustomerInvoicing::class)->balances($c);$summary=['Other open order balances'=>$money(max(0,$b['pending']-max(0,$order->balance_cents)))]+$summary+['Current account outstanding'=>$money($b['pending']),'Credit allowance'=>$money($b['allowance']),'Available credit'=>$money($b['available'])];}
   $instructions=match($order->payment_method){'credit'=>'Customer credit: the outstanding balance remains payable until payment is recorded.','cheque'=>'Cheque payment is confirmed only after admin clearance.'.($order->cheque_due_date?' Due date: '.$order->cheque_due_date.'.':''),'etransfer'=>'Include the order number with your transfer. Uploaded proof does not confirm payment until verified.',default=>'Keep the order number as your payment reference. Any outstanding balance remains payable.'};
-  $totals=['Product subtotal'=>$money($o['subtotal_cents']),'Delivery'=>$money($o['delivery_cents']),'Tax'=>$money($o['tax_cents']),'Total CAD'=>$money($invoice?->total_cents??$order->final_total_cents),'Net received'=>$money($order->net_received_cents),'Balance due'=>$money(max(0,$order->balance_cents))];
+  $charges=['Product subtotal'=>$money($o['subtotal_cents']),'Delivery'=>$money($o['delivery_cents'])]
+   +array_map($money, Order::taxBreakdownFor($o));
+  if (isset($o['delivery_tax_cents'], $o['delivery_tax_basis_points']) && $o['delivery_cents'] > 0) {
+   $charges['Delivery incl. tax'] = $money($o['delivery_cents'] + $o['delivery_tax_cents']);
+  }
+  $totals=$charges+['Total CAD'=>$money($invoice?->total_cents??$order->final_total_cents),'Net received'=>$money($order->net_received_cents),'Balance due'=>$money(max(0,$order->balance_cents))];
   if($receipt)$totals=[($adjustment?'This correction / reversal':'This payment')=>$money(abs($receipt->amount_cents))]+$totals;
   if($order->balance_cents<0)$totals['Refund due']=$money(-$order->balance_cents);
   if($order->refund_credit_cents){
-   $totals=['Product subtotal'=>$money($o['subtotal_cents']),'Delivery'=>$money($o['delivery_cents']),'Tax'=>$money($o['tax_cents']),'Original document total CAD'=>$money($invoice?->total_cents??$order->final_total_cents),'Current credit notes'=>'-'.$money($order->refund_credit_cents),'Current adjusted order amount'=>$money($order->adjusted_total_cents),'Net received'=>$money($order->net_received_cents),'Current balance due'=>$money(max(0,$order->balance_cents))];
+   $totals=$charges+['Original document total CAD'=>$money($invoice?->total_cents??$order->final_total_cents),'Current credit notes'=>'-'.$money($order->refund_credit_cents),'Current adjusted order amount'=>$money($order->adjusted_total_cents),'Net received'=>$money($order->net_received_cents),'Current balance due'=>$money(max(0,$order->balance_cents))];
    if($order->balance_cents<0)$totals['Current refund due']=$money(-$order->balance_cents);
   }
   if($invoice && ($order->final_total_cents !== $invoice->total_cents || $additionalDeliveryCents > 0)){
@@ -184,7 +189,12 @@ class DocumentTheme {
    $adjustments = ['Subsequent order adjustment' => $money($change)];
    if ($additionalDeliveryCents > 0) {
     $adjustments = ['Additional delivery charge' => $money($additionalDeliveryCents)];
-    $otherChange = $change - $additionalDeliveryCents;
+    $additionalDeliveryTax = max(0, (int) $order->delivery_tax_cents - (int) ($o['delivery_tax_cents'] ?? 0));
+    if ($additionalDeliveryTax > 0) {
+     $adjustments['Additional delivery tax'] = $money($additionalDeliveryTax);
+     $adjustments['Additional delivery incl. tax'] = $money($additionalDeliveryCents + $additionalDeliveryTax);
+    }
+    $otherChange = $change - $additionalDeliveryCents - $additionalDeliveryTax;
     if ($otherChange !== 0) {
      $adjustments['Other order adjustments'] = ($otherChange < 0 ? '-' : '').$money(abs($otherChange));
     }
@@ -193,10 +203,7 @@ class DocumentTheme {
     'Current credit notes' => '-'.$money($order->refund_credit_cents),
     'Current adjusted order amount' => $money($order->adjusted_total_cents),
    ] : [];
-   $totals = [
-    'Product subtotal' => $money($o['subtotal_cents']),
-    'Delivery' => $money($o['delivery_cents']),
-    'Tax' => $money($o['tax_cents']),
+   $totals = $charges + [
     'Original invoice total CAD' => $money($invoice->total_cents),
    ] + $adjustments + [
     'Current order total CAD' => $money($order->final_total_cents),

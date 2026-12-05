@@ -2,7 +2,6 @@
     <p id="pos-insights-status" class="pos-insights-status" role="status"></p>
     <div id="pos-insights-content" hidden>
         <div class="pos-insights-overview">
-            <span id="pos-customer-tier" class="pos-tier"></span>
             <div class="pos-available-credit"><span>Available credit</span><strong id="pos-available-credit"></strong></div>
             <a id="pos-open-profile" class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener" hidden>View profile <i class="fas fa-external-link-alt" aria-hidden="true"></i></a>
         </div>

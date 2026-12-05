@@ -78,7 +78,7 @@ class CustomerDocumentController extends Controller
         $theme = app(DocumentTheme::class);
         if (in_array($kind, ['invoice', 'settlement'])) $record->load('order');
         $backUrl = $request->user()->isCustomer() ? route(match ($entry['group']) {
-            'invoices' => 'customer.invoices', 'receipts' => 'customer.receipts', default => 'customer.documents',
+            'invoices' => 'customer.invoices', default => 'customer.documents',
         }) : ($accounting ? route('admin.accounting.report', 'documents') : route('admin.customers.show', $customer).'#customer-documents');
         $downloadUrl = $request->url().'?download=1';
         $data = ['pdf' => $download, 'backUrl' => $backUrl, 'downloadUrl' => $downloadUrl];
@@ -97,7 +97,7 @@ class CustomerDocumentController extends Controller
                 $data += ['customer'=>$customer,'refund'=>$record->refundLine->refund,'credit'=>$record,
                     'doc'=>['brand'=>$record->snapshot['brand'],'title'=>'Credit Note','number'=>$record->number,'date'=>$record->snapshot['refund_date']]];
                 $view='documents.order-credit'; break;
-            case 'order': $data['doc'] = $theme->order($record); break;
+            case 'order': $data['doc'] = $theme->order($record, asConfirmation: $request->user()->isCustomer()); break;
             case 'invoice': $data['doc'] = $theme->invoice($record); break;
             case 'settlement': $data['doc'] = $theme->order($record->order, receipt: $record); break;
             case 'initial-payment':

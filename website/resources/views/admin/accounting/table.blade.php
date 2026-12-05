@@ -4,7 +4,7 @@
         <tbody>
             @forelse($rows as $row)
                 <tr>@foreach($row as $value)
-                    <td>@if($headers[$loop->index] === 'PDF' && $value)<a href="{{ $value }}">Download PDF</a>@else{{ $value === '' || $value === null ? '—' : $value }}@endif</td>
+                    <td @class(['report-number' => is_numeric($value) && strlen((string) $value) <= 16])>@if($headers[$loop->index] === 'PDF' && $value)<a href="{{ $value }}">Download PDF</a>@else{{ $value === '' || $value === null ? '—' : $value }}@endif</td>
                 @endforeach</tr>
             @empty
                 <tr><td colspan="{{ count($headers) }}">No records match these filters.</td></tr>

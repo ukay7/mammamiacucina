@@ -82,7 +82,7 @@ class CustomerAccountController extends Controller {
  public function printOrder(Request $r,Order $order){
   abort_unless((int)$order->customer_id===$r->user()->customerRecord()->id,404);
   $order->load('items');
-  return response()->view('orders.print',compact('order'))->header('Cache-Control','no-store, private');
+  return response()->view('orders.print',['order'=>$order, 'asConfirmation'=>true])->header('Cache-Control','no-store, private');
  }
  public function profile(Request $r){
   $user = $r->user();
@@ -90,10 +90,5 @@ class CustomerAccountController extends Controller {
   $documents = app(\App\Services\CustomerDocuments::class)->listing($customer, $user, $r);
   $changes = $customer->profileRequests()->latest('id')->limit(10)->get();
   return response()->view('customer.profile', compact('user', 'customer', 'documents', 'changes'))->header('Cache-Control', 'no-store, private');
- }
- public function updateProfile(Request $r, \App\Services\CustomerProfileChanges $profiles){
-  $d=$r->validate(['name'=>'required|string|max:100','alternate_email'=>'sometimes|nullable|email:filter|max:255','phone'=>'required|string|max:40','address'=>'nullable|string|max:255','city'=>'nullable|string|max:100','province'=>'nullable|string|max:100','postal_code'=>'nullable|string|max:30','country'=>'nullable|string|max:100'] + \App\Services\BusinessDetails::rules($r->user()->account_type==='business'));
-  $profiles->submit($r->user(), $r->user()->customerRecord(), $d);
-  return redirect()->route('customer.profile')->with('status','Profile change request submitted for review.');
  }
 }

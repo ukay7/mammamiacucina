@@ -70,13 +70,16 @@ class CustomerDocumentsTest extends TestCase
         $before = [DB::table('email_history')->count(), DB::table('orders')->count(), $f['invoice']->fresh()->getRawOriginal(), $f['event']->fresh()->getRawOriginal()];
         $this->actingAs($f['customer']->user);
         foreach (['customer.documents', 'customer.profile'] as $route) {
-            $response = $this->get(route($route))->assertOk()->assertSee('Documents')->assertSee($f['invoice']->label)->assertSee($f['receipt']->number)
+            $response = $this->get(route($route))->assertOk()->assertSee('Documents')->assertSee($f['invoice']->label)->assertDontSee('Receipt / cheque record')
                 ->assertSee('Bank &lt;review&gt;.pdf', false)->assertDontSee($other->number)->assertDontSee('PRIVATE MAIL BODY');
             $kinds = $response->viewData('documents')->getCollection()->pluck('kind')->all();
-            foreach (array_keys($f['ids']) as $kind) $this->assertContains($kind, $kinds);
+            foreach (array_keys($f['ids']) as $kind) {
+                if (in_array($kind, ['initial-payment', 'settlement', 'account-receipt'], true)) $this->assertNotContains($kind, $kinds);
+                else $this->assertContains($kind, $kinds);
+            }
         }
         $this->actingAs($f['admin']);
-        foreach (['admin.customers.show','admin.customers.edit'] as $route) $this->get(route($route, $f['customer']))->assertOk()->assertSee('customer-documents')->assertSee($f['invoice']->label);
+        foreach (['admin.customers.show','admin.customers.edit'] as $route) $this->get(route($route, $f['customer']))->assertOk()->assertSee('customer-documents')->assertSee($f['invoice']->label)->assertSee($f['receipt']->number);
         $this->assertSame($before, [DB::table('email_history')->count(), DB::table('orders')->count(), $f['invoice']->fresh()->getRawOriginal(), $f['event']->fresh()->getRawOriginal()]);
     }
 
@@ -98,7 +101,15 @@ class CustomerDocumentsTest extends TestCase
         $f['order']->items()->update(['name' => 'Changed live product']);
         $snapshot = $f['invoice']->fresh()->getRawOriginal();
         foreach (['order','invoice','initial-payment','settlement','account-receipt','quotation'] as $kind) {
-            $url = route('customer.documents.file', ['kind' => $kind, 'document' => $f['ids'][$kind]]);
+            $params = ['kind' => $kind, 'document' => $f['ids'][$kind]];
+            $url = route('customer.documents.file', $params);
+            if (in_array($kind, ['initial-payment', 'settlement', 'account-receipt'], true)) {
+                $this->actingAs($f['customer']->user)->get($url)->assertNotFound();
+                $this->actingAs($f['admin']);
+                $url = route('admin.customers.documents.file', $params + ['customer'=>$f['customer']]);
+            } else {
+                $this->actingAs($f['customer']->user);
+            }
             $html = $this->get($url)->assertOk()->assertSee('GST/HST:')->assertSee('Download PDF')->assertDontSee('/admin/customers/'.$f['customer']->id.'/receipts', false);
             if ($kind === 'invoice') $html->assertSee('Original invoice cake')->assertDontSee('Changed live product');
             $pdf = $this->get($url.'?download=1')->assertOk()->assertHeader('Content-Type', 'application/pdf');
@@ -121,6 +132,8 @@ class CustomerDocumentsTest extends TestCase
             }
         }
         $this->get(route('customer.documents.file', ['kind' => 'email-copy', 'document' => $f['email']->id]))->assertOk()->assertContent('%PDF-1.4 exact email bytes');
+        $f['email']->update(['type' => 'payment_received']);
+        $this->get(route('customer.documents.file', ['kind' => 'email-copy', 'document' => $f['email']->id]))->assertNotFound();
         $f['email']->update(['type' => 'new_order_notification']);
         $this->get(route('customer.documents.file', ['kind' => 'email-copy', 'document' => $f['email']->id]))->assertNotFound();
         Storage::disk('local')->delete($f['order']->transfer_receipt_path);
@@ -179,12 +192,26 @@ class CustomerDocumentsTest extends TestCase
 
     public function test_receipt_versions_remain_separate_and_corrections_do_not_replace_original(): void
     {
-        $f=$this->fixture(); $this->actingAs($f['customer']->user);
+        $f=$this->fixture(); $this->actingAs($f['admin']);
         $snapshot=$f['event']->snapshot;
         $later=CustomerReceiptEvent::create(['customer_receipt_id'=>$f['receipt']->id,'actor_name'=>'Reviewer','action'=>'reverse','reason'=>'Correction record','snapshot'=>$snapshot]);
-        $this->get(route('customer.documents',['document_type'=>'receipts']))->assertOk()->assertSee('version #'.$f['event']->id)->assertSee('version #'.$later->id);
-        $this->get(route('customer.documents.file',['kind'=>'account-receipt','document'=>$f['event']->id]))->assertOk()->assertSee('Customer Payment Receipt')->assertDontSee('Correction record');
-        $this->get(route('customer.documents.file',['kind'=>'account-receipt','document'=>$later->id]))->assertOk()->assertSee('Payment Adjustment Record')->assertSee('Correction record');
+        $this->get(route('admin.customers.show',['customer'=>$f['customer'],'document_type'=>'receipts']))->assertOk()->assertSee('version #'.$f['event']->id)->assertSee('version #'.$later->id);
+        $params=['customer'=>$f['customer'],'kind'=>'account-receipt'];
+        $this->get(route('admin.customers.documents.file',$params+['document'=>$f['event']->id]))->assertOk()->assertSee('Customer Payment Receipt')->assertDontSee('Correction record');
+        $this->get(route('admin.customers.documents.file',$params+['document'=>$later->id]))->assertOk()->assertSee('Payment Adjustment Record')->assertSee('Correction record');
         $this->assertSame($snapshot,$f['event']->fresh()->snapshot);
+    }
+
+    public function test_customer_order_print_remains_a_confirmation_for_a_paid_pos_order(): void
+    {
+        $customer = $this->customer();
+        $order = $this->order($customer, ['source'=>'pos', 'payment_status'=>'paid', 'manual_collected_cents'=>10000]);
+        $this->actingAs($customer->user)->get(route('customer.order.print', $order))->assertOk()->assertSee('Order Confirmation')->assertDontSee('Payment Receipt');
+        $this->get(route('customer.documents.file', ['order', $order->id]))->assertOk()->assertSee('Order Confirmation')->assertDontSee('Payment Receipt');
+        $archive = EmailHistory::create(['order_id'=>$order->id, 'recipient'=>$customer->email, 'type'=>'order_confirmation',
+            'subject'=>'Legacy paid POS order', 'status'=>'accepted', 'archived_at'=>now(), 'sent_at'=>now(),
+            'payload'=>['document'=>['doc'=>['title'=>'Payment Receipt']]], 'archive'=>['attachment'=>base64_encode('%PDF-1.4 legacy receipt')]]);
+        $this->get(route('customer.documents'))->assertOk()->assertViewHas('documents',fn($documents)=>!$documents->pluck('kind')->contains('email-copy'));
+        $this->get(route('customer.documents.file', ['email-copy', $archive->id]))->assertNotFound();
     }
 }

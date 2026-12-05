@@ -86,12 +86,16 @@ class PosSale
         $delivery = $fulfillment === 'delivery' ? ($route['delivery_cents']??$settings->delivery_cents) : 0;
         $discount=app(CustomerTerms::class)->orderDiscount($profile,$subtotal);
         $subtotal-=$discount;
-        $tax = $settings->taxFor($subtotal);
+        $productTax = $settings->taxFor($subtotal);
+        $deliveryTax = $settings->deliveryTaxFor($delivery);
+        $tax = $productTax + $deliveryTax;
         $data = ['token' => (string) Str::uuid(), 'user_id' => $userId, 'expires' => now()->addMinutes(30)->timestamp,
-            'commercial_revision'=>$profile->commercial_revision,'customer_id'=>$profile->id,'pricing_type'=>$profile->user->account_type,'matrix'=>(bool)$settings->matrix_delivery_enabled,'delivery_route'=>$route,'items' => $this->snapshot($lines), 'fulfillment' => $fulfillment, 'delivery' => $delivery, 'rate' => $settings->tax_basis_points];
+            'commercial_revision'=>$profile->commercial_revision,'customer_id'=>$profile->id,'pricing_type'=>$profile->user->account_type,'matrix'=>(bool)$settings->matrix_delivery_enabled,'delivery_route'=>$route,'items' => $this->snapshot($lines), 'fulfillment' => $fulfillment, 'delivery' => $delivery, 'rate' => $settings->tax_basis_points,
+            'delivery_tax_rate' => $delivery > 0 ? $settings->delivery_tax_basis_points : null];
         if ($addressSnapshot) $data['delivery_address'] = $addressSnapshot + ['type'=>$destination['delivery_address_type']];
         return ['credit_order_warning'=>app(CustomerTerms::class)->warning($profile,$subtotal+$delivery+$tax),'allowed_methods'=>app(CustomerTerms::class)->allowed($profile,'pos'),'credit_warning'=>app(CustomerTerms::class)->warning($profile),'order_discount_cents'=>$discount,'order_discount_bps'=>$profile->order_discount_bps,'delivery_route'=>$route,'quote' => Crypt::encryptString(json_encode($data)), 'subtotal' => $subtotal, 'delivery' => $delivery,
             'tax' => $tax, 'total' => $subtotal + $delivery + $tax, 'tax_percent' => $settings->tax_basis_points / 100,
+            'product_tax' => $productTax, 'delivery_tax' => $deliveryTax, 'delivery_tax_percent' => $settings->delivery_tax_basis_points / 100,
             'items' => array_map(fn ($line) => ['id'=>$line['product']->id,'name' => $line['product']->premium_marketing_name, 'quantity' => $line['quantity'],
                 'subtitle' => $line['product']->italian_subtitle, 'source_name' => $line['product']->original_description,
                 'unit_cents' => $line['unit_cents'],'original_unit_cents'=>$line['original_unit_cents'],'discount_bps'=>$line['discount_bps']] + $line['adjustment'], $lines)];
@@ -155,7 +159,8 @@ class PosSale
                 }
             }
             $delivery = $quote['fulfillment'] === 'delivery' ? ($route['delivery_cents']??$settings->delivery_cents) : 0;
-            if ($quote['rate'] !== $settings->tax_basis_points || $quote['delivery'] !== $delivery) {
+            $deliveryTaxRate = $delivery > 0 ? $settings->delivery_tax_basis_points : null;
+            if ($quote['rate'] !== $settings->tax_basis_points || $quote['delivery'] !== $delivery || ($quote['delivery_tax_rate'] ?? null) !== $deliveryTaxRate) {
                 $this->fail('Delivery or tax changed. Review the sale again before collecting payment.');
             }
             $parts = explode(' ', trim($profile->name), 2);
@@ -165,7 +170,9 @@ class PosSale
             if ($this->snapshot($lines) !== $quote['items']) $this->fail('A price changed. Review the sale again before collecting payment.');
             $subtotal = array_sum(array_map(fn ($line) => $line['unit_cents'] * $line['quantity'], $lines));
             $discount=app(CustomerTerms::class)->orderDiscount($profile,$subtotal);$subtotal-=$discount;
-            $warning=app(CustomerTerms::class)->check($profile,'pos',$customer['payment_method'],$subtotal+$delivery+$settings->taxFor($subtotal));
+            $deliveryTax = $settings->deliveryTaxFor($delivery);
+            $tax = $settings->taxFor($subtotal) + $deliveryTax;
+            $warning=app(CustomerTerms::class)->check($profile,'pos',$customer['payment_method'],$subtotal+$delivery+$tax);
             $pickup = $quote['fulfillment'] === 'pickup';
             if (!$pickup) {
                 foreach (['first_name', 'phone', 'address', 'city', 'province', 'postal_code', 'country'] as $field) {
@@ -194,7 +201,8 @@ class PosSale
                 'status' => $warehouseSale ? 'ready_to_dispatch' : 'warehouse_pending',
                 'warehouse_round'=>1,
                 'warehouse_sent_at'=>now(),
-                'subtotal_cents' => $subtotal, 'delivery_cents' => $delivery, 'tax_cents' => $settings->taxFor($subtotal), 'tax_basis_points'=>$settings->tax_basis_points,
+                'subtotal_cents' => $subtotal, 'delivery_cents' => $delivery, 'tax_cents' => $tax, 'tax_basis_points'=>$settings->tax_basis_points,
+                'delivery_tax_cents' => $deliveryTax, 'delivery_tax_basis_points' => $deliveryTaxRate,
                 'payment_method' => $customer['payment_method'], 'payment_status' => $customer['payment_status'],
                 'paid_at' => $customer['payment_status'] === 'paid' ? now() : null,
             ]);

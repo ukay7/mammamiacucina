@@ -22,13 +22,10 @@
             <td>{{ mb_strtoupper($line->number) }}</td><td class="text-right">{{ $money($line->amount_cents) }}</td></tr>
         @endforeach
     </tbody></table></div>
-    @if($event)
+    @if($event && $staff)
         <div class="account-actions">
-        @if($staff && auth()->user()->isSuper())
+        @if(auth()->user()->isSuper())
             <a class="btn btn-outline-primary" href="{{ route('admin.customers.receipts.document', [$payment->customer, $payment->receipt, 'version' => $event->id]) }}">View receipt {{ $payment->receipt->number }}</a>
-        @elseif(! $staff)
-            <a class="btn btn-primary" href="{{ route('customer.documents.file', ['account-receipt', $event->id]) }}">View receipt {{ $payment->receipt->number }}</a>
-            <a class="btn btn-outline-primary" href="{{ route('customer.documents.file', ['account-receipt', $event->id, 'download' => 1]) }}">Download PDF</a>
         @else
             <span>Receipt {{ $payment->receipt->number }}</span>
         @endif

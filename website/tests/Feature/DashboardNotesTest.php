@@ -38,7 +38,21 @@ class DashboardNotesTest extends TestCase {
   $this->get(route('admin.dashboard.balances',['kind'=>'refunds']))->assertOk()->assertSee($credit->number)->assertDontSee($unpaid->number)->assertViewHas('total',5000);
   $this->get(route('admin.dashboard.balances',['kind'=>'dues']))->assertOk()->assertSee($unpaid->number)->assertDontSee($credit->number)->assertViewHas('total',10000);
   $this->assertNull($rows[$unknown->id]->balance_cents);$this->assertFalse($rows->has($sandbox->id));
-  $this->get(route('admin.dashboard'))->assertOk()->assertSee('The bigger picture.')->assertViewHas('sales',fn($s)=>(int)$s['money']->due===10000 && (int)$s['money']->refunds===5000 && (int)$s['money']->unpriced===1);
+  $this->get(route('admin.dashboard'))->assertOk()->assertDontSee('The bigger picture.')->assertViewHas('sales',fn($s)=>(int)$s['money']->due===10000 && (int)$s['money']->refunds===5000 && (int)$s['money']->unpriced===1);
+ }
+ public function test_dashboard_defaults_to_toronto_month_and_filters_an_inclusive_date_range(): void {
+  $this->travelTo(\App\Support\BusinessTime::start('2026-12-05'));
+  $this->actingAs($this->admin());
+  $start = \App\Support\BusinessTime::start('2026-11-30');
+  $this->order(['ordered_at'=>$start, 'subtotal_cents'=>2500]);
+  $this->order(['ordered_at'=>$start->addHours(23), 'subtotal_cents'=>3000]);
+  $this->order(['ordered_at'=>$start->addDay(), 'subtotal_cents'=>4500]);
+  $this->get(route('admin.dashboard'))->assertOk()->assertSee('01 Dec 2026')->assertSee('31 Dec 2026')
+   ->assertDontSee('How customers pay')->assertDontSee('overdue cheque payments')->assertDontSee('My Notes')
+   ->assertViewHas('sales',fn($sales)=>$sales['orders']===1 && $sales['value']===4500);
+  $this->get(route('admin.dashboard',['from'=>'2026-11-30','to'=>'2026-11-30']))->assertOk()
+   ->assertViewHas('sales',fn($sales)=>$sales['orders']===2 && $sales['value']===5500 && $sales['trend']->count()===1);
+  $this->get(route('admin.dashboard',['from'=>'2026-12-01','to'=>'2026-11-30']))->assertSessionHasErrors('to');
  }
  public function test_payment_lists_include_business_name_and_keep_individual_and_guest_balances(): void {
   $this->actingAs($this->admin());

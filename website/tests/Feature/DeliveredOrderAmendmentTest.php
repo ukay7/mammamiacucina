@@ -105,6 +105,23 @@ class DeliveredOrderAmendmentTest extends TestCase
         $this->assertTrue(OrderRevision::sole()->stock_returns[0]['restocked']);
     }
 
+    public function test_delivery_tax_appears_in_the_saved_order_and_revision_document(): void
+    {
+        $order = $this->order();
+        $original = $order->invoice->snapshot;
+        $changes = $this->changes($order, 4, '25.00', ['fulfillment' => 'delivery', 'delivery' => '25.00',
+            'address' => '25 Test Street', 'city' => 'Toronto', 'province' => 'ON', 'postal_code' => 'M5V 2T6', 'country' => 'Canada']);
+        $this->post(route('admin.orders.amend', $order), $changes)->assertSessionHasNoErrors();
+        $order->refresh();
+        $this->assertSame(12825, $order->final_total_cents);
+        $this->assertSame($original, $order->invoice->snapshot);
+        $this->get(route('admin.orders.show', $order))->assertOk()->assertSee('Delivery tax (13%)')->assertSee('28.25');
+        $document = route('admin.customers.documents.file', [$order->customer_id, 'revision', OrderRevision::sole()]);
+        $this->get($document)->assertOk()->assertSeeTextInOrder(['Revised delivery', '25.00', 'Revised delivery tax (13%)', '3.25',
+            'Revised delivery incl. tax', '28.25', 'Revised order total', '128.25']);
+        $this->get($document.'?download=1')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    }
+
     public function test_increased_order_retains_collections_and_exposes_additional_amount_due(): void
     {
         $order=$this->order();$data=$this->changes($order,4,'30.00');

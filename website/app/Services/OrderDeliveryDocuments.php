@@ -5,11 +5,31 @@ namespace App\Services;
 use App\Models\Order;
 use App\Support\BusinessTime;
 use App\Support\NumberDisplay;
+use Dompdf\{Dompdf, Frame};
+use Dompdf\Adapter\CPDF;
 
 class OrderDeliveryDocuments
 {
     // COM10: 9.5 x 4.125 inches, in PDF points (landscape).
     public const ENVELOPE_PAPER = [0, 0, 684, 297];
+    private const ENVELOPE_ARTWORK = 'images/delivery/envelope.png';
+
+    public function applyEnvelopeBackground(Dompdf $renderer): void
+    {
+        $path = resource_path(self::ENVELOPE_ARTWORK);
+        $artwork = file_get_contents($path);
+        [$pixelWidth, $pixelHeight] = getimagesizefromstring($artwork);
+
+        // Embed this opaque PNG directly. Decoding Dompdf's image frame would allocate multiple 6250 × 2465 buffers.
+        $renderer->setCallbacks([[
+            'event' => 'begin_page_render',
+            'f' => static function (Frame $frame, CPDF $canvas) use ($artwork, $path, $pixelWidth, $pixelHeight): void {
+                $width = $canvas->get_width();
+                $height = $width * $pixelHeight / $pixelWidth;
+                $canvas->get_cpdf()->addPngFromBuf($artwork, $path, 0, ($canvas->get_height() - $height) / 2, $width, $height);
+            },
+        ]]);
+    }
 
     public function data(Order $order, bool $envelope = false): array
     {
@@ -63,7 +83,7 @@ class OrderDeliveryDocuments
                     'quantity' => NumberDisplay::quantity($item->quantity)];
             })->all(),
             'total_quantity' => $envelope ? null : NumberDisplay::quantity($order->items->sum('quantity')),
-            'italy_art' => $envelope ? 'data:image/svg+xml;base64,'.base64_encode(file_get_contents(public_path('assets/images/delivery-italy.svg'))) : null,
+            'envelope_background' => $envelope ? 'data:image/png;base64,'.base64_encode(file_get_contents(resource_path(self::ENVELOPE_ARTWORK))) : null,
         ];
     }
 }

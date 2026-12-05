@@ -1,10 +1,11 @@
 @if($order->canAmendBy(auth()->user()))
 <div class="order-items-editor">
 <p>@if($order->isFulfilled())<strong>Super Admin correction after delivery.</strong> Reduced quantities are not restocked unless you confirm a saleable return below. Added quantities deduct stock; arrange any replacement delivery separately. A revision is saved and the original invoice is retained.@else Quantity changes adjust reserved stock.@endif Existing line prices are kept unless you edit them. Paid amounts stay unchanged; any difference becomes an amount due or refund due.</p>
-<form method="post" action="{{ route('admin.orders.amend',$order) }}" id="order-amend-form" data-matrix-delivery="{{ $order->delivery_service || \App\Models\GeneralSetting::findOrFail(1)->matrix_delivery_enabled?'1':'0' }}" data-delivery-options="{{ route('admin.orders.delivery-options') }}" data-tax-rate="{{ $order->tax_basis_points ?? \App\Models\GeneralSetting::findOrFail(1)->tax_basis_points }}" data-received="{{ $order->net_received_cents }}" data-credits="{{ $order->refund_credit_cents }}" data-discount-bps="{{ $order->order_discount_bps }}" data-default-delivery="{{ number_format((\App\Models\GeneralSetting::findOrFail(1)->delivery_cents ?? 0)/100,2,'.','') }}">@csrf<input type="hidden" name="revision" value="{{ $order->revision }}">
 @php
     $amendment = app(\App\Services\OrderAmendment::class);
+    $chargeSettings = \App\Models\GeneralSetting::findOrFail(1);
 @endphp
+<form method="post" action="{{ route('admin.orders.amend',$order) }}" id="order-amend-form" data-matrix-delivery="{{ $order->delivery_service || $chargeSettings->matrix_delivery_enabled?'1':'0' }}" data-delivery-options="{{ route('admin.orders.delivery-options') }}" data-tax-rate="{{ $order->tax_basis_points ?? $chargeSettings->tax_basis_points }}" data-received="{{ $order->net_received_cents }}" data-credits="{{ $order->refund_credit_cents }}" data-discount-bps="{{ $order->order_discount_bps }}" data-default-delivery="{{ number_format($chargeSettings->delivery_cents/100,2,'.','') }}" data-original-delivery="{{ $order->delivery_cents }}" data-original-delivery-tax="{{ $order->delivery_tax_cents }}" data-delivery-tax-rate="{{ $order->delivery_tax_basis_points ?? $chargeSettings->delivery_tax_basis_points }}">@csrf<input type="hidden" name="revision" value="{{ $order->revision }}">
 <div class="table-responsive"><table class="table order-edit-table">
     <colgroup><col style="width:7%"><col style="width:27%"><col style="width:10%"><col style="width:18%"><col style="width:12%"><col style="width:14%"><col style="width:12%"></colgroup>
     <thead><tr><th scope="col">Photo</th><th scope="col">Product</th><th scope="col">Quantity</th><th scope="col">Unit price before discount (CAD)</th><th scope="col">Discount (%)</th><th scope="col">Line total (CAD)</th><th scope="col">Action</th></tr></thead>
@@ -77,11 +78,11 @@
 @foreach(['first_name'=>'First name','last_name'=>'Last name','email'=>'Email','phone'=>'Phone','address'=>'Address','city'=>'City','province'=>'Province','postal_code'=>'Postal code','country'=>'Country'] as $key=>$label)<div class="form-group col-md-4"><label>{{ $label }}<input class="form-control" name="{{ $key }}" value="{{ old($key,$order->$key) }}" @required($key==='first_name')></label></div>@endforeach
 </div></details><div class="row order-charge-fields"><div class="form-group col-md-4"><label>Fulfillment<select class="form-control" name="fulfillment" data-order-fulfillment><option value="delivery" @selected(old('fulfillment',$order->fulfillment)==='delivery')>Delivery</option><option value="pickup" @selected(old('fulfillment',$order->fulfillment)==='pickup')>Pick up</option></select></label></div>
 <div class="form-group col-md-4"><label><span data-fulfillment-charge-label>Delivery charge CAD</span><input class="form-control" type="number" data-number-display="decimal" min="0" step=".01" name="delivery" data-amend-delivery value="{{ old('delivery',number_format(($order->delivery_cents??0)/100,2,'.','')) }}" required></label><small class="d-block">Pick up is free. For postal-code delivery, choose a service to calculate the charge.</small></div>
-@if($order->delivery_service || \App\Models\GeneralSetting::findOrFail(1)->matrix_delivery_enabled)
+@if($order->delivery_service || $chargeSettings->matrix_delivery_enabled)
 <div class="form-group col-md-12"><label>Delivery service<select class="form-control" name="delivery_service" id="amend-delivery-service"><option value="">Select a delivery service</option>@foreach(\Illuminate\Support\Facades\DB::table('delivery_services')->where('is_active',true)->get() as $service)<option data-notes="{{ $service->notes }}" value="{{ $service->code }}" @selected(old('delivery_service',$order->delivery_service)===$service->code)>{{ $service->name }}{{ trim($service->description ?? '') !== '' ? ' ('.trim($service->description).')' : '' }}</option>@endforeach</select></label><p id="amend-delivery-feedback" role="status">Saved delivery charge is retained until the service or destination changes.</p></div>
 @endif
 <input type="hidden" name="tax_mode" value="recalculate">
-<div class="form-group col-md-4"><label>Tax ({{ number_format(($order->tax_basis_points ?? \App\Models\GeneralSetting::findOrFail(1)->tax_basis_points)/100,2) }}%) · CAD<input class="form-control" type="number" data-number-display="decimal" min="0" step=".01" name="tax" readonly value="{{ old('tax',number_format(($order->tax_cents??0)/100,2,'.','')) }}" required></label></div>
+<div class="form-group col-md-4"><label>Total tax · CAD<input class="form-control" type="number" data-number-display="decimal" min="0" step=".01" name="tax" readonly value="{{ old('tax',number_format(($order->tax_cents??0)/100,2,'.','')) }}" required></label></div>
 </div>
 @include('partials.delivery-schedule',['scheduleSavedAt'=>$order->delivery_scheduled_at,'schedulePrefix'=>'amend','scheduleFulfillment'=>'#order-amend-form [data-order-fulfillment]','scheduleInitialFulfillment'=>$order->fulfillment])
 <div class="order-live-totals mb-3" aria-live="polite" aria-atomic="true">
@@ -89,7 +90,9 @@
 @if($order->order_discount_bps)<p>Order discount ({{ $order->order_discount_bps/100 }}%) <strong data-total="order-discount">—</strong></p>@endif
 <p>Product subtotal <strong data-total="subtotal">—</strong></p>
 <p><span data-fulfillment-total-label>Delivery charge</span> <strong data-total="delivery">—</strong></p>
-<p>Tax <strong data-total="tax">—</strong></p>
+<p>Product tax <strong data-total="product-tax">—</strong></p>
+<p data-amend-delivery-tax>Delivery tax <strong data-total="delivery-tax">—</strong></p>
+<p data-amend-delivery-total>Delivery incl. tax <strong data-total="delivery-total">—</strong></p>
 <p class="h4">Grand total <strong data-total="grand">—</strong></p>
 @if($order->refund_credit_cents)<p>Existing sales credits <strong>CAD {{ number_format($order->refund_credit_cents/100,2) }}</strong></p>@endif
 <p>Received (after refunds) <strong data-total="received">—</strong></p>

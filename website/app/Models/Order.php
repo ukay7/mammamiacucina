@@ -19,7 +19,8 @@ class Order extends Model
 
     protected function casts(): array
     {
-        return ['ordered_at' => 'datetime', 'delivery_scheduled_at' => 'immutable_datetime', 'deleted_at' => 'datetime', 'deletion_restock' => 'boolean', 'cancellation_restock' => 'boolean'];
+        return ['ordered_at' => 'datetime', 'delivery_scheduled_at' => 'immutable_datetime', 'deleted_at' => 'datetime', 'deletion_restock' => 'boolean', 'cancellation_restock' => 'boolean',
+            'delivery_tax_cents' => 'integer', 'delivery_tax_basis_points' => 'integer'];
     }
 
     public function assertEditable(): void
@@ -103,6 +104,47 @@ class Order extends Model
     public function getFinalTotalCentsAttribute(): ?int
     {
         return $this->delivery_cents === null || $this->tax_cents === null ? null : $this->subtotal_cents + $this->delivery_cents + $this->tax_cents;
+    }
+
+    public function getProductTaxCentsAttribute(): ?int
+    {
+        return $this->tax_cents === null ? null : $this->tax_cents - (int) $this->delivery_tax_cents;
+    }
+
+    public function getDeliveryTotalCentsAttribute(): ?int
+    {
+        return $this->delivery_cents === null ? null : $this->delivery_cents + (int) $this->delivery_tax_cents;
+    }
+
+    public static function taxBreakdownFor(array $amounts): array
+    {
+        $tax = $amounts['tax_cents'] ?? null;
+        $deliveryTax = $amounts['delivery_tax_cents'] ?? null;
+        $deliveryRate = $amounts['delivery_tax_basis_points'] ?? null;
+        if ($tax === null || $deliveryTax === null || $deliveryRate === null || ($amounts['delivery_cents'] ?? 0) <= 0) {
+            return ['Tax' => $tax];
+        }
+
+        $rate = \App\Support\NumberDisplay::decimal($deliveryRate / 100, trim: true);
+
+        return ['Product tax' => $tax - $deliveryTax, 'Delivery tax ('.$rate.'%)' => $deliveryTax];
+    }
+
+    public function getTaxBreakdownAttribute(): array
+    {
+        return self::taxBreakdownFor($this->getAttributes());
+    }
+
+    public function deliveryTaxForCharge(?int $charge, ?GeneralSetting $settings = null): array
+    {
+        if ($charge === ($this->delivery_cents === null ? null : (int) $this->delivery_cents)) {
+            // Unchanged charges keep their original tax, including legacy orders.
+            return ['delivery_tax_cents' => $this->delivery_tax_cents, 'delivery_tax_basis_points' => $this->delivery_tax_basis_points];
+        }
+
+        $rate = $charge > 0 ? ($this->delivery_tax_basis_points ?? ($settings ?? GeneralSetting::findOrFail(1))->delivery_tax_basis_points) : null;
+
+        return ['delivery_tax_cents' => $charge === null ? null : GeneralSetting::taxAtRate($charge, $rate ?? 0), 'delivery_tax_basis_points' => $rate];
     }
 
     public function settlements()
@@ -220,7 +262,7 @@ class Order extends Model
         }
         if ($this->payment_status === 'unpaid') {
             if ($this->status !== 'cancelled' && $this->net_received_cents > 0 && $this->balance_cents > 0) return 'Partially paid';
-            return $this->payment_method === 'credit' ? 'Unpaid · On Credit' : (in_array($this->payment_method, ['cheque', 'etransfer']) || ($this->source === 'website' && $this->payment_method === 'cash') ? 'Unpaid · Awaiting Admin Verification' : 'Unpaid');
+            return $this->payment_method === 'credit' ? 'Unpaid · Line of Credit' : (in_array($this->payment_method, ['cheque', 'etransfer']) || ($this->source === 'website' && $this->payment_method === 'cash') ? 'Unpaid · Awaiting Admin Verification' : 'Unpaid');
         }
 
         return ucfirst(str_replace('_', ' ', $this->payment_status));

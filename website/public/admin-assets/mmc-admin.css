@@ -154,3 +154,10 @@ body.mmc-admin .nav-menu li.active>a{-webkit-box-shadow:inset 3px 0 0 var(--them
 .mmc-toggle-track:after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}
 .mmc-product-toggle[aria-checked=true] .mmc-toggle-track{background:var(--theme-primary,#284f79)}
 .mmc-product-toggle[aria-checked=true] .mmc-toggle-track:after{transform:translateX(16px)}
+
+.mmc-menu-search { width:min(520px,calc(100% - 2rem)); margin:auto; padding:20px; border:1px solid var(--theme-border,#dfcaab); border-radius:10px; background:var(--theme-surface,#fbf7ef); color:var(--theme-text,#393126); }
+.mmc-menu-search::backdrop { background:#132138a8; }
+.mmc-menu-search-results { max-height:min(48vh,26rem); overflow:auto; list-style:none; padding:0; margin:12px 0 0; }
+.mmc-menu-search-results a { display:flex; justify-content:space-between; align-items:center; gap:10px; border-radius:4px; padding:9px 10px; text-decoration:none; }
+.mmc-menu-search-results a:hover,.mmc-menu-search-results a:focus-visible { background:var(--theme-surface-alt,#efe7d8); }
+.mmc-menu-search-results small { text-align:right; }

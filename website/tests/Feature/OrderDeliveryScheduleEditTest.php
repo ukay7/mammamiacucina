@@ -161,10 +161,11 @@ class OrderDeliveryScheduleEditTest extends TestCase
             '24 New Receiving Street', '14 Nov 2026, 9:45 AM EST',
             'This order was changed from pickup to delivery after the invoice was issued.',
             'Original invoice total CAD', '$10.00', 'Additional delivery charge', '$5.00',
-            'Other order adjustments', '$1.25', 'Current order total CAD', '$16.25', 'Current balance due', '$6.25',
+            'Additional delivery tax', '$0.65', 'Additional delivery incl. tax', '$5.65',
+            'Other order adjustments', '$1.25', 'Current order total CAD', '$16.90', 'Current balance due', '$6.90',
         ]);
         $doc = app(DocumentTheme::class)->invoice($invoice->fresh());
-        $this->assertSame('$6.25', $doc['summary']['Total Due']);
+        $this->assertSame('$6.90', $doc['summary']['Total Due']);
         $this->assertArrayNotHasKey('Subsequent order adjustment', $doc['totals']);
         $this->assertSame($original, $invoice->fresh()->getRawOriginal());
 

@@ -80,7 +80,7 @@ class CheckoutController extends Controller
                 return $existing;
             }
 
-            if (session('checkout_charges') !== ['delivery' => $settings->delivery_cents, 'rate' => $settings->tax_basis_points, 'matrix' => (bool) $settings->matrix_delivery_enabled, 'pickup_address' => $settings->pickup_address]) {
+            if (session('checkout_charges') !== CheckoutReview::chargesSnapshot($settings)) {
                 throw ValidationException::withMessages(['cart' => 'Delivery, pickup details or tax have changed. Open checkout from your cart again to review the new total.']);
             }
             if ($d['fulfillment'] === 'pickup') {
@@ -127,7 +127,8 @@ class CheckoutController extends Controller
             }
             $discount=$terms->orderDiscount($customer,$subtotal);$subtotal-=$discount;
             $delivery=$d['fulfillment']==='pickup'?0:($deliverySnapshot['delivery_cents']??$settings->delivery_cents);
-            $tax = $settings->taxFor($subtotal);
+            $deliveryTax = $settings->deliveryTaxFor($delivery);
+            $tax = $settings->taxFor($subtotal) + $deliveryTax;
             $total = $subtotal + $delivery + $tax;
             $warning = $terms->check($customer, 'website', $d['payment_method'], $total);
             if ($d['payment_method'] === 'card' && $total < self::CARD_MINIMUM_CENTS) {
@@ -135,7 +136,7 @@ class CheckoutController extends Controller
                     'payment_method' => 'Credit card payments require a minimum of CAD $'.number_format(self::CARD_MINIMUM_CENTS / 100, 2).'. Please choose another payment method or update your cart.',
                 ]);
             }
-            $order = Order::create(array_merge($d,$terms->snapshot($customer,$d['payment_method']), ['order_discount_cents'=>$discount,'credit_warning'=>$warning,'customer_id' => auth()->user()->customerRecord()->id, 'created_by' => auth()->id(), 'source' => 'website', 'number' => 'MMC-'.strtoupper((string) Str::ulid()), 'subtotal_cents' => $subtotal, 'delivery_cents' => $delivery, 'tax_cents' => $tax, 'tax_basis_points'=>$settings->tax_basis_points, 'payment_method' => $d['payment_method'], 'payment_status' => $d['payment_method'] === 'card' ? 'pending' : 'unpaid', 'status' => $d['payment_method'] === 'card' ? 'awaiting_payment' : 'parked_admin', 'warehouse_round' => 0, 'warehouse_sent_at' => null]));
+            $order = Order::create(array_merge($d,$terms->snapshot($customer,$d['payment_method']), ['order_discount_cents'=>$discount,'credit_warning'=>$warning,'customer_id' => auth()->user()->customerRecord()->id, 'created_by' => auth()->id(), 'source' => 'website', 'number' => 'MMC-'.strtoupper((string) Str::ulid()), 'subtotal_cents' => $subtotal, 'delivery_cents' => $delivery, 'tax_cents' => $tax, 'tax_basis_points'=>$settings->tax_basis_points, 'delivery_tax_cents' => $deliveryTax, 'delivery_tax_basis_points' => $delivery > 0 ? $settings->delivery_tax_basis_points : null, 'payment_method' => $d['payment_method'], 'payment_status' => $d['payment_method'] === 'card' ? 'pending' : 'unpaid', 'status' => $d['payment_method'] === 'card' ? 'awaiting_payment' : 'parked_admin', 'warehouse_round' => 0, 'warehouse_sent_at' => null]));
             if($deliverySnapshot) $order->update($deliverySnapshot);
             if ($d['fulfillment'] === 'delivery') $addresses->remember($customer, ['delivery_address_type'=>$addressChoice], $d);
             // The database-generated ID avoids collisions between simultaneous orders.

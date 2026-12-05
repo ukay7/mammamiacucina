@@ -39,6 +39,7 @@
         <button class="btn btn-primary" type="submit">Run report</button>
         <button class="btn btn-outline-primary" type="submit" name="format" value="csv">Export CSV</button>
         <button class="btn btn-outline-primary" type="submit" name="format" value="print" formtarget="_blank">Print / Save PDF</button>
+        <a class="btn btn-outline-primary" href="{{ route('admin.accounting.report', $kind) }}">Reset filters</a>
     </form>
     @include('admin.accounting.table', ['rows' => $paginator])
     {{ $paginator->links() }}

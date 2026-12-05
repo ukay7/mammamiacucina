@@ -38,7 +38,7 @@ class PosDraftController extends Controller
     {
         if ($draft->order_id) throw ValidationException::withMessages(['draft'=>'This draft has already been placed as an order.']);
         return response()->json(['id'=>$draft->id,'number'=>$draft->number,'revision'=>$draft->revision,'client_key'=>$draft->client_key,
-            'payload'=>$draft->snapshot,'customer'=>$draft->customer?->only(['id','name','email','phone','account_type','business_name','address','city','province','postal_code','country','delivery_address']),
+            'payload'=>$draft->snapshot,'customer'=>$draft->customer?->only(['id','name','email','phone','account_type','business_name','address','city','province','postal_code','country','delivery_address','order_discount_bps']),
             'receipt'=>$draft->receipt_path ? ['name'=>$draft->receipt_name,'mime'=>$draft->receipt_mime,'url'=>route('admin.pos.drafts.receipt',$draft)] : null,
         ])->header('Cache-Control','private, no-store');
     }

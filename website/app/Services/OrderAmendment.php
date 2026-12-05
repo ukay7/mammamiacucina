@@ -222,9 +222,13 @@ class OrderAmendment
                 }
                 $data['postal_code']=$postal;
             }
-            $order->fill($route);
             $rate = $order->tax_basis_points ?? $settings->tax_basis_points;
-            $tax = ($data['tax_mode'] ?? 'manual') === 'recalculate' ? intdiv($subtotal * $rate + 5000, 10000) : self::cents($data['tax']);
+            $deliveryTax = $order->deliveryTaxForCharge($delivery, $settings);
+            $order->fill($route);
+            $autoTax = ($data['tax_mode'] ?? 'manual') === 'recalculate';
+            $productTax = $autoTax ? GeneralSetting::taxAtRate($subtotal, $rate) : self::cents($data['tax']) - (int) $order->delivery_tax_cents;
+            if ($productTax < 0) $this->fail('The tax entered cannot be below the saved delivery tax.');
+            $tax = $productTax + (int) $deliveryTax['delivery_tax_cents'];
             if ($subtotal + $delivery + $tax > 999999999) {
                 $this->fail('Order total exceeds the supported limit.');
             }
@@ -245,11 +249,12 @@ class OrderAmendment
             $order->subtotal_cents = $subtotal;
             $order->delivery_cents = $delivery;
             $order->tax_cents = $tax;
+            $order->fill($deliveryTax);
             if ($order->final_total_cents < (int)$order->refund_credit_cents || $tax < (int)$order->refund_credit_tax_cents
                 || $subtotal + $delivery < (int)$order->refund_credit_cents - (int)$order->refund_credit_tax_cents) {
                 $this->fail('The revised amounts cannot be below sales credits already issued. Keep those credits in the revised calculation.');
             }
-            if (($data['tax_mode'] ?? 'manual') === 'recalculate') {
+            if ($autoTax) {
                 $order->tax_basis_points = $rate;
             }
             if (in_array($order->status, ['warehouse_pending', 'packing', 'ready_to_dispatch'])) {
@@ -276,7 +281,7 @@ class OrderAmendment
 
     private function snapshot(Order $order): array
     {
-        return ['customer'=>$order->customer?->only(['id','name','business_name','account_type','email','phone']), 'order'=>$order->only(['number','first_name','last_name','email','phone','address','city','province','postal_code','country','fulfillment','pickup_address','delivery_scheduled_at','status','subtotal_cents','delivery_cents','tax_cents','order_discount_cents','refund_credit_cents','refund_credit_tax_cents']),
+        return ['customer'=>$order->customer?->only(['id','name','business_name','account_type','email','phone']), 'order'=>$order->only(['number','first_name','last_name','email','phone','address','city','province','postal_code','country','fulfillment','pickup_address','delivery_scheduled_at','status','subtotal_cents','delivery_cents','tax_cents','delivery_tax_cents','delivery_tax_basis_points','order_discount_cents','refund_credit_cents','refund_credit_tax_cents']),
             'items'=>$order->items()->get()->map(fn($item)=>$item->only(['product_id','name','product_code','quantity','original_unit_cents','discount_bps','unit_cents','line_cents','packed','packed_at']))->all(),
             'total_cents'=>$order->final_total_cents, 'adjusted_total_cents'=>$order->adjusted_total_cents,
             'net_received_cents'=>$order->net_received_cents, 'balance_cents'=>$order->balance_cents];

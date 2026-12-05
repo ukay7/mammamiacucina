@@ -8,6 +8,7 @@
         body{max-width:1200px;margin:30px auto;padding:0 20px;color:#30271e;font:12px/1.5 Arial,sans-serif}
         h1{border-bottom:2px solid #b98c45;padding-bottom:8px}table{width:100%;border-collapse:collapse}
         th,td{padding:6px;text-align:left;border-bottom:1px solid #e0ccb1}th{background:#f7f0e6}
+        td{overflow-wrap:anywhere}.report-number{white-space:nowrap}
         @page{size:A4 landscape;margin:12mm}@media print{body{margin:0;padding:0}button{display:none}tr{break-inside:avoid}}
     </style>
 </head>
