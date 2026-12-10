@@ -217,7 +217,7 @@ class OrderAmendment
                 if($same){
                     if($delivery!==(int)$order->delivery_cents)$this->fail('Keep the saved delivery charge for this route, or change the service/destination to obtain a new quote.');
                 }else{
-                    $route=app(DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$postal,$chosen??'');
+                    $route=app(DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$postal,$chosen??'',$settings);
                     if($delivery!==$route['delivery_cents'])$this->fail('Delivery rate changed. Select the service again to review the updated total.');
                 }
                 $data['postal_code']=$postal;

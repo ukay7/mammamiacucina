@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\{GeneralSetting, Order, OrderSettlement};
-use App\Services\{CustomerInvoicing, DocumentTheme};
+use App\Services\{CustomerInvoicing, DeliveryQuote, DocumentTheme};
+use Database\Seeders\DeliveryRateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -26,6 +28,41 @@ class DocumentDeliveryDetailsTest extends TestCase
         $order->items()->create(['name' => 'Sample cake', 'product_code' => 'ROUTE-1', 'qr_code' => 'ROUTE-100', 'quantity' => 1, 'unit_cents' => 1000, 'line_cents' => 1000]);
 
         return $order->fresh();
+    }
+
+    public function test_customer_documents_keep_the_quoted_delivery_and_tax_after_the_fuel_rate_changes(): void
+    {
+        $this->seed(DeliveryRateSeeder::class);
+        $baseRate = DB::table('delivery_rates')->where(['service_code' => 'bullet', 'from_zone' => 8, 'to_zone' => 3]);
+        $baseRate->update(['amount_cents' => 10000]);
+        $settings = GeneralSetting::findOrFail(1);
+        $settings->update(['delivery_tax_basis_points' => 1300]);
+        $quote = app(DeliveryQuote::class)->quote('M2N', 'M1P', 'bullet', $settings);
+        $deliveryTax = $settings->deliveryTaxFor($quote['delivery_cents']);
+        $order = $this->order($quote + ['tax_cents' => $deliveryTax, 'delivery_tax_cents' => $deliveryTax,
+            'tax_basis_points' => 0, 'delivery_tax_basis_points' => 1300]);
+        $invoice = app(CustomerInvoicing::class)->issue($order);
+        $receipt = OrderSettlement::create(['order_id' => $order->id, 'method' => 'cash', 'amount_cents' => 16255, 'note' => 'Full payment', 'created_at' => now()]);
+
+        $settings->update(['fuel_surcharge_basis_points' => 0, 'delivery_tax_basis_points' => 500]);
+        $this->assertEquals(10000, $baseRate->value('amount_cents'));
+        $theme = app(DocumentTheme::class);
+        $documents = [
+            $theme->order($order->fresh(), asConfirmation: true),
+            $theme->invoice($invoice->fresh()),
+            $theme->order($order->fresh(), receipt: $receipt),
+        ];
+        foreach ($documents as $doc) {
+            $this->assertSame('$135.00', $doc['totals']['Delivery']);
+            $this->assertSame('$17.55', $doc['totals']['Delivery tax (13%)']);
+            $this->assertSame('$152.55', $doc['totals']['Delivery incl. tax']);
+            $this->assertSame('$162.55', $doc['totals']['Total CAD']);
+            $html = view('documents.financial', ['doc' => $doc, 'pdf' => true])->render();
+            $this->assertStringContainsString('$152.55', $html);
+            $this->assertStringNotContainsStringIgnoringCase('fuel', $html);
+            $this->assertStringNotContainsString('$100.00', $html);
+            $this->assertStringNotContainsString('CAD 100.00', $html);
+        }
     }
 
     public function test_invoice_keeps_issued_delivery_details_after_order_and_settings_change(): void

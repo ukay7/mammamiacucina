@@ -80,10 +80,10 @@ class PosSale
         if ($subtotal > 999999999) $this->fail('This sale exceeds the supported total.');
         $route=[];
         if($fulfillment==='delivery' && $settings->matrix_delivery_enabled){
-            app(DeliveryQuote::class)->options($settings->warehouse_postal_code??'',$destination['postal_code']??'',$destination['country']??'');
-            $route=app(DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$destination['postal_code']??'',$destination['delivery_service']??'');
+            app(DeliveryQuote::class)->options($settings->warehouse_postal_code??'',$destination['postal_code']??'',$destination['country']??'',$settings);
+            $route=app(DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$destination['postal_code']??'',$destination['delivery_service']??'',$settings);
         }
-        $delivery = $fulfillment === 'delivery' ? ($route['delivery_cents']??$settings->delivery_cents) : 0;
+        $delivery = $fulfillment === 'delivery' ? ($route['delivery_cents'] ?? $settings->deliveryWithFuel($settings->delivery_cents)) : 0;
         $discount=app(CustomerTerms::class)->orderDiscount($profile,$subtotal);
         $subtotal-=$discount;
         $productTax = $settings->taxFor($subtotal);
@@ -152,13 +152,13 @@ class PosSale
             if($quote['fulfillment']==='delivery'){
                 if(($quote['matrix']??false)!==(bool)$settings->matrix_delivery_enabled)$this->fail('Delivery settings changed. Review the sale again.');
                 if($settings->matrix_delivery_enabled){
-                    app(DeliveryQuote::class)->options($settings->warehouse_postal_code??'',$customer['postal_code']??'',$customer['country']??'');
-                    $route=app(DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$customer['postal_code']??'',$customer['delivery_service']??'');
+                    app(DeliveryQuote::class)->options($settings->warehouse_postal_code??'',$customer['postal_code']??'',$customer['country']??'',$settings);
+                    $route=app(DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$customer['postal_code']??'',$customer['delivery_service']??'',$settings);
                     if(($quote['delivery_route']??[])!==$route)$this->fail('Delivery destination, service or price changed. Review the sale again before collecting payment.');
                     $customer['postal_code']=$route['delivery_to_postal'];
                 }
             }
-            $delivery = $quote['fulfillment'] === 'delivery' ? ($route['delivery_cents']??$settings->delivery_cents) : 0;
+            $delivery = $quote['fulfillment'] === 'delivery' ? ($route['delivery_cents'] ?? $settings->deliveryWithFuel($settings->delivery_cents)) : 0;
             $deliveryTaxRate = $delivery > 0 ? $settings->delivery_tax_basis_points : null;
             if ($quote['rate'] !== $settings->tax_basis_points || $quote['delivery'] !== $delivery || ($quote['delivery_tax_rate'] ?? null) !== $deliveryTaxRate) {
                 $this->fail('Delivery or tax changed. Review the sale again before collecting payment.');

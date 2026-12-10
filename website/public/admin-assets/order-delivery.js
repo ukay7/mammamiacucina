@@ -10,6 +10,12 @@
   try{
    const response=await fetch(form.dataset.deliveryOptions,{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':form.elements._token.value},body:JSON.stringify({postal_code:form.elements.postal_code.value,country:form.elements.country.value})});const data=await response.json();if(run!==serial)return;
    if(!response.ok)throw Error(data.errors?Object.values(data.errors).flat().join(' '):data.message);
+   // Returning to the order's original route restores the charge agreed on that order.
+   const originalPostal=form.dataset.originalPostal.replace(/\s+/g,'').toUpperCase();
+   if(form.dataset.originalService && data.to_postal.replace(/\s+/g,'').toUpperCase()===originalPostal){
+    const saved=data.services.find(service=>service.code===form.dataset.originalService);
+    if(saved && form.dataset.originalDelivery!=='') saved.amount_cents=Number(form.dataset.originalDelivery);
+   }
    select.replaceChildren(new Option('Choose a service',''));
    data.services.forEach(s=>{const option=new Option(s.name+(s.description?' ('+s.description+')':'')+' — '+(s.amount_cents===null?'Unavailable':'CAD '+(s.amount_cents/100).toFixed(2)),s.code);option.disabled=s.amount_cents===null;option.dataset.notes=s.notes||'';select.add(option);});
    const selected=data.services.find(s=>s.code===chosen&&s.amount_cents!==null);

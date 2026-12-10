@@ -83,29 +83,29 @@ class CheckoutTest extends TestCase
 
     public function test_default_charges_are_displayed_saved_and_do_not_change_old_orders(): void
     {
-        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 2500, 'tax_basis_points' => 1000]);
+        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 10000, 'tax_basis_points' => 1000]);
         [$p,$d] = $this->prepareOrder();
-        $this->get('/checkout')->assertOk()->assertSeeTextInOrder(['$25.00', 'Product tax (10.00%)', '$2.14', 'Delivery tax (13.00%)', '$3.25', 'Delivery incl. tax', '$28.25', '$51.79']);
+        $this->get('/checkout')->assertOk()->assertSeeTextInOrder(['$135.00', 'Product tax (10.00%)', '$2.14', 'Delivery tax (13.00%)', '$17.55', 'Delivery incl. tax', '$152.55', '$176.09'])->assertDontSeeText('Fuel surcharge');
         $d['checkout_token'] = session('checkout_token');
         $d['delivery_cents'] = 0;
         $d['tax_cents'] = 0;
         $this->post('/checkout', $d)->assertRedirect('/order-success');
         $order = Order::firstOrFail();
-        $this->assertEquals(5179, $order->final_total_cents);
-        $this->assertSame(325, $order->delivery_tax_cents);
+        $this->assertEquals(17609, $order->final_total_cents);
+        $this->assertSame(1755, $order->delivery_tax_cents);
         $this->assertSame(1300, $order->delivery_tax_basis_points);
         $this->assertSame(214, $order->product_tax_cents);
-        $this->get('/order-success')->assertOk()->assertSeeTextInOrder(['Product tax', '$2.14', 'Delivery tax (13%)', '$3.25', 'Delivery incl. tax', '$28.25', '$51.79']);
+        $this->get('/order-success')->assertOk()->assertSeeTextInOrder(['Product tax', '$2.14', 'Delivery tax (13%)', '$17.55', 'Delivery incl. tax', '$152.55', '$176.09'])->assertDontSeeText('Fuel surcharge');
         $confirmation = \App\Models\EmailHistory::where('event_key', 'order-created:'.$order->id)->firstOrFail();
-        $this->assertSame('$28.25', $confirmation->payload['document']['doc']['totals']['Delivery incl. tax']);
-        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 900, 'tax_basis_points' => 400, 'delivery_tax_basis_points' => 500]);
-        $this->assertEquals(2500, $order->fresh()->delivery_cents);
-        $this->assertEquals(539, $order->fresh()->tax_cents);
+        $this->assertSame('$152.55', $confirmation->payload['document']['doc']['totals']['Delivery incl. tax']);
+        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 900, 'tax_basis_points' => 400, 'delivery_tax_basis_points' => 500, 'fuel_surcharge_basis_points' => 0]);
+        $this->assertEquals(13500, $order->fresh()->delivery_cents);
+        $this->assertEquals(1969, $order->fresh()->tax_cents);
         $order->updateQuietly(['status' => 'ready_to_dispatch']);
         $invoice = app(\App\Services\CustomerInvoicing::class)->issue($order);
-        $this->assertSame(325, $invoice->snapshot['order']['delivery_tax_cents']);
+        $this->assertSame(1755, $invoice->snapshot['order']['delivery_tax_cents']);
         $this->assertSame(1300, $invoice->snapshot['order']['delivery_tax_basis_points']);
-        $this->assertSame('$28.25', app(\App\Services\DocumentTheme::class)->invoice($invoice)['totals']['Delivery incl. tax']);
+        $this->assertSame('$152.55', app(\App\Services\DocumentTheme::class)->invoice($invoice)['totals']['Delivery incl. tax']);
         $this->postJson(route('cart.add', $p), ['quantity' => 1])->assertOk();
         $this->get('/checkout')->assertOk();
         $d['checkout_token'] = session('checkout_token');
@@ -123,6 +123,24 @@ class CheckoutTest extends TestCase
         GeneralSetting::findOrFail(1)->update(['delivery_tax_basis_points' => 500]);
         $this->post('/checkout', $d)->assertSessionHasErrors('cart');
         $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_changed_fuel_charge_requires_a_new_review_and_pickup_is_free(): void
+    {
+        $settings = GeneralSetting::findOrFail(1);
+        $settings->update(['delivery_cents' => 10000, 'pickup_address' => '42 Sample Street']);
+        [, $data] = $this->prepareOrder();
+        $settings->update(['fuel_surcharge_basis_points' => 1000]);
+        $this->post('/checkout', $data)->assertSessionHasErrors('cart');
+        $this->assertDatabaseCount('orders', 0);
+
+        $this->get('/checkout')->assertOk()->assertSeeTextInOrder(['$110.00', 'Delivery tax (13.00%)', '$14.30']);
+        $data['checkout_token'] = session('checkout_token');
+        $this->post('/checkout', ['fulfillment' => 'pickup'] + $data)->assertRedirect('/order-success');
+        $order = Order::firstOrFail();
+        $this->assertEquals(0, $order->delivery_cents);
+        $this->assertSame(0, $order->delivery_tax_cents);
+        $this->assertSame($order->subtotal_cents, $order->final_total_cents);
     }
 
     public function test_settings_permissions_validation_and_stale_update(): void

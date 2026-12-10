@@ -96,7 +96,7 @@ class CheckoutController extends Controller
             $deliverySnapshot=[];
             if($d['fulfillment'] === 'delivery' && $settings->matrix_delivery_enabled){
                 if(!in_array(strtolower(trim($d['country'])),['canada','ca']))throw ValidationException::withMessages(['country'=>'Delivery is available only within supported Canadian postal areas.']);
-                $deliverySnapshot=app(\App\Services\DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$d['postal_code'],$d['delivery_service']??'');
+                $deliverySnapshot=app(\App\Services\DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$d['postal_code'],$d['delivery_service']??'',$settings);
                 $expected=$deliverySnapshot+['postal_code'=>\App\Services\DeliveryQuote::postal($d['postal_code'])];
                 if(session('delivery_quote')!==$expected)throw ValidationException::withMessages(['delivery_service'=>'Delivery quote changed or expired. Select your service again to review the charge.']);
             }
@@ -126,7 +126,7 @@ class CheckoutController extends Controller
                 $subtotal += $price * $qty;
             }
             $discount=$terms->orderDiscount($customer,$subtotal);$subtotal-=$discount;
-            $delivery=$d['fulfillment']==='pickup'?0:($deliverySnapshot['delivery_cents']??$settings->delivery_cents);
+            $delivery=$d['fulfillment']==='pickup'?0:($deliverySnapshot['delivery_cents']??$settings->deliveryWithFuel($settings->delivery_cents));
             $deliveryTax = $settings->deliveryTaxFor($delivery);
             $tax = $settings->taxFor($subtotal) + $deliveryTax;
             $total = $subtotal + $delivery + $tax;

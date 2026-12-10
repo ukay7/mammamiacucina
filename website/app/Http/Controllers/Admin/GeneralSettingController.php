@@ -46,6 +46,7 @@ class GeneralSettingController extends Controller
         $d = $r->validate(['pickup_address'=>'sometimes|nullable|string|max:2000','page_banner'=>'nullable|file|image|mimes:png,jpg,jpeg,webp|max:5120','warehouse_postal_code'=>'sometimes|nullable|string|max:7','matrix_delivery_enabled'=>'sometimes|boolean','facebook_url'=>'sometimes|nullable|url:http,https|max:500','instagram_url'=>'sometimes|nullable|url:http,https|max:500','twitter_url'=>'sometimes|nullable|url:http,https|max:500','logo'=>'nullable|file|image|mimes:png,jpg,jpeg,webp|max:5120','email'=>'sometimes|nullable|email|max:255','phone'=>['sometimes','nullable','string','max:60','regex:/^[0-9+(). x-]+$/i'],'youtube'=>'sometimes|nullable|string|max:500','opening_hours'=>'sometimes|array:Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday','opening_hours.*.open'=>'required|date_format:H:i','opening_hours.*.close'=>'required|date_format:H:i','opening_hours.*.closed'=>'required|boolean','revision' => 'required|integer|min:0', 'delivery' => ['required', 'regex:/^\d{1,7}(\.\d{1,2})?$/'], 'tax' => ['required','numeric','min:0','max:100','regex:/^\d{1,3}(\.\d{1,2})?$/']]);
         $d += $r->validate([
             'delivery_tax' => ['sometimes', 'required', 'numeric', 'min:0', 'max:100', 'regex:/^\d{1,3}(\.\d{1,2})?$/'],
+            'fuel_surcharge' => ['sometimes', 'required', 'numeric', 'min:0', 'max:100', 'regex:/^\d{1,3}(\.\d{1,2})?$/'],
             'business_customer_icon' => 'nullable|file|image|mimes:png,jpg,jpeg,webp|max:2048|dimensions:max_width=2048,max_height=2048',
             'remove_business_customer_icon' => 'sometimes|boolean',
             'document_company_name' => 'sometimes|required|string|max:160',
@@ -104,6 +105,7 @@ class GeneralSettingController extends Controller
             };
             $extra=array_intersect_key($d,array_flip(['pickup_address','warehouse_postal_code','matrix_delivery_enabled','email','phone','opening_hours','facebook_url','instagram_url','twitter_url','document_company_name','mailing_address','document_warehouse_address','gst_hst_number','etransfer_email','financial_document_layout']));
             if (isset($d['delivery_tax'])) $extra['delivery_tax_basis_points'] = $cents($d['delivery_tax']);
+            if (isset($d['fuel_surcharge'])) $extra['fuel_surcharge_basis_points'] = $cents($d['fuel_surcharge']);
             $eftFields = ['invoice_eft_transit', 'invoice_eft_institution', 'invoice_eft_account'];
             $eft = array_intersect_key($d, array_flip($eftFields));
             if ($eft !== []) {

@@ -112,6 +112,30 @@ class DocumentHeaderSettingsTest extends TestCase
         $this->put(route('admin.settings.update'), $data)->assertSessionHasErrors('settings');
     }
 
+    public function test_fuel_surcharge_defaults_to_35_percent_and_can_be_changed_by_settings_admin(): void
+    {
+        $this->login();
+        $settings = GeneralSetting::findOrFail(1);
+        $this->assertSame(3500, $settings->fuel_surcharge_basis_points);
+        $this->assertSame(13500, $settings->deliveryWithFuel(10000));
+        $this->assertSame(1755, $settings->deliveryTaxFor($settings->deliveryWithFuel(10000)));
+        $this->assertArrayNotHasKey('fuel_surcharge_basis_points', $settings->toArray());
+        $this->get(route('admin.settings.general'))->assertOk()->assertSee('Fuel surcharge (%)');
+
+        $this->put(route('admin.settings.update'), $this->payload(['fuel_surcharge' => '12.50']))->assertSessionHasNoErrors();
+        $this->assertSame(1250, $settings->refresh()->fuel_surcharge_basis_points);
+        $this->assertSame(5, $settings->deliveryWithFuel(4)); // Half a cent rounds up.
+        $this->put(route('admin.settings.update'), $this->payload())->assertSessionHasNoErrors();
+        $this->assertSame(1250, $settings->refresh()->fuel_surcharge_basis_points);
+
+        foreach (['100.01', '-1', '0.001', 'invalid'] as $rate) {
+            $this->putJson(route('admin.settings.update'), $this->payload(['fuel_surcharge' => $rate]))
+                ->assertUnprocessable()->assertJsonValidationErrors('fuel_surcharge');
+        }
+        $this->put(route('admin.settings.update'), $this->payload(['fuel_surcharge' => '0']))->assertSessionHasNoErrors();
+        $this->assertSame(10000, $settings->refresh()->deliveryWithFuel(10000));
+    }
+
     public function test_blank_optional_details_are_hidden_and_header_content_is_escaped(): void
     {
         $this->login();

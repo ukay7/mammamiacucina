@@ -60,7 +60,7 @@ class CustomerDeliveryAddressTest extends TestCase
         $this->assertSame($f['company'],$order->only(CustomerDeliveryAddress::FIELDS));
         $this->assertCompanyUnchanged($f);
         $this->assertSame($f['warehouse'],$f['customer']->fresh()->delivery_address);
-        $this->assertSame(500,$order->delivery_cents);
+        $this->assertSame(675,$order->delivery_cents);
     }
 
     public function test_customer_and_admin_share_an_editable_warehouse_without_rewriting_order_snapshots(): void
@@ -124,14 +124,14 @@ class CustomerDeliveryAddressTest extends TestCase
         DB::table('delivery_rates')->insert([['service_code'=>'test','from_zone'=>8,'to_zone'=>8,'amount_cents'=>1000],['service_code'=>'test','from_zone'=>8,'to_zone'=>3,'amount_cents'=>2500]]);
         GeneralSetting::findOrFail(1)->update(['matrix_delivery_enabled'=>true,'warehouse_postal_code'=>'M2N']);
         $data=$this->checkout($f)+['delivery_service'=>'test'];
-        $this->postJson(route('checkout.delivery-quote'),$f['company']+['delivery_service'=>'test'])->assertOk()->assertJsonPath('delivery_cents',1000);
+        $this->postJson(route('checkout.delivery-quote'),$f['company']+['delivery_service'=>'test'])->assertOk()->assertJsonPath('delivery_cents',1350);
         $this->post('/checkout',$data)->assertSessionHasErrors('delivery_service'); $this->assertDatabaseCount('orders',0);
-        $this->postJson(route('checkout.delivery-quote'),$f['warehouse']+['delivery_service'=>'test'])->assertOk()->assertJsonPath('delivery_cents',2500);
-        $this->post('/checkout',$data)->assertRedirect('/order-success'); $this->assertSame(2500,Order::firstOrFail()->delivery_cents);
-        $quote=$this->posQuote($f,'company',$f['company']+['delivery_service'=>'test']); $this->assertSame(1000,$quote['delivery']);
+        $this->postJson(route('checkout.delivery-quote'),$f['warehouse']+['delivery_service'=>'test'])->assertOk()->assertJsonPath('delivery_cents',3375);
+        $this->post('/checkout',$data)->assertRedirect('/order-success'); $this->assertSame(3375,Order::firstOrFail()->delivery_cents);
+        $quote=$this->posQuote($f,'company',$f['company']+['delivery_service'=>'test']); $this->assertSame(1350,$quote['delivery']);
         $this->postJson(route('admin.pos.store'),$this->posInput($f,$quote,'company',$f['company']+['delivery_service'=>'test']))->assertOk();
-        $this->assertSame(1000,Order::latest('id')->firstOrFail()->delivery_cents); $this->assertCompanyUnchanged($f);
-        $quote=$this->posQuote($f,'alternate',$f['warehouse']+['delivery_service'=>'test']); $this->assertSame(2500,$quote['delivery']);
+        $this->assertSame(1350,Order::latest('id')->firstOrFail()->delivery_cents); $this->assertCompanyUnchanged($f);
+        $quote=$this->posQuote($f,'alternate',$f['warehouse']+['delivery_service'=>'test']); $this->assertSame(3375,$quote['delivery']);
     }
 
     public function test_customer_isolation_and_profile_edits_keep_the_separate_delivery_address(): void

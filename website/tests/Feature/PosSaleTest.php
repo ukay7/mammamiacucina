@@ -85,17 +85,35 @@ class PosSaleTest extends TestCase
         GeneralSetting::findOrFail(1)->update(['delivery_cents' => 500]);
         $product = $this->product();
         $quote = $this->quote($product, 'delivery');
-        $this->assertSame(500, $quote['delivery']);
+        $this->assertSame(675, $quote['delivery']);
         $this->sale($quote)->assertUnprocessable();
         $this->assertDatabaseCount('orders', 0);
         $this->sale($quote, ['first_name' => 'Customer', 'phone' => '555123', 'address' => '10 Test Street', 'city' => 'Toronto',
             'province' => 'ON', 'postal_code' => 'M1M1M1', 'country' => 'Canada', 'payment_status' => 'paid'])->assertOk();
         $order = Order::firstOrFail();
         $this->assertSame('warehouse_pending', $order->status);
-        $payload = ['status'=>'cancelled','payment_status'=>'refunded','restock_inventory'=>1,'revision'=>0,'delivery'=>'5.00','tax'=>number_format($order->tax_cents/100,2,'.','')];
+        $payload = ['status'=>'cancelled','payment_status'=>'refunded','restock_inventory'=>1,'revision'=>0,'delivery'=>'6.75','tax'=>number_format($order->tax_cents/100,2,'.','')];
         $this->patch(route('admin.orders.update',$order),$payload)->assertSessionHasNoErrors();
         $this->assertSame('10.000',$product->inventory()->first()->quantity_on_hand);
 
+    }
+
+    public function test_flat_delivery_requires_a_new_review_if_the_fuel_rate_changes(): void
+    {
+        $this->staff();
+        $settings = GeneralSetting::findOrFail(1);
+        $settings->update(['delivery_cents' => 10000, 'tax_basis_points' => 0, 'delivery_tax_basis_points' => 1300]);
+        $address = ['phone' => '555123', 'address' => '10 Test Street', 'city' => 'Toronto', 'province' => 'ON', 'postal_code' => 'M1M1M1', 'country' => 'Canada'];
+        $product = $this->product();
+        $quote = $this->quote($product, 'delivery');
+        $this->assertSame(13500, $quote['delivery']);
+        $this->assertSame(1755, $quote['delivery_tax']);
+        $settings->update(['fuel_surcharge_basis_points' => 0]);
+        $this->sale($quote, $address)->assertUnprocessable();
+        $this->assertDatabaseCount('orders', 0);
+        $review = $this->quote($product, 'delivery');
+        $this->sale($review, $address)->assertOk();
+        $this->assertDatabaseHas('orders', ['subtotal_cents' => 2140, 'delivery_cents' => 10000, 'delivery_tax_cents' => 1300, 'tax_cents' => 1300]);
     }
 
     public function test_manual_line_prices_and_order_source_are_saved_without_changing_catalogue_prices(): void

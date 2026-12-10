@@ -123,15 +123,16 @@ class HelcimPaymentsTest extends TestCase
     public function test_checkout_accepts_exact_minimum_including_delivery_and_tax(): void
     {
         [, , $response] = $this->checkout('delivery', options: [
-            'price' => '279.26', 'quantity' => 1, 'charges' => ['delivery_cents' => 600],
+            'price' => '277.00', 'quantity' => 1, 'charges' => ['delivery_cents' => 600],
         ]);
         $payment = Payment::firstOrFail();
         $response->assertRedirect(route('payment.show', $payment->reference));
         $this->assertSame(30000, $payment->amount_cents);
         $this->assertSame(30000, $payment->order->final_total_cents);
-        $this->assertSame(78, $payment->order->delivery_tax_cents);
+        $this->assertSame(810, $payment->order->delivery_cents);
+        $this->assertSame(105, $payment->order->delivery_tax_cents);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/helcim-pay/initialize')
-            && $request['amount'] === 300 && $request['invoiceRequest']['tax']['amount'] === 14.74);
+            && $request['amount'] === 300 && $request['invoiceRequest']['tax']['amount'] === 14.90);
     }
 
     public function test_verified_payment_moves_once_to_warehouse_and_appears_in_invoice_and_ledger(): void
@@ -233,13 +234,13 @@ class HelcimPaymentsTest extends TestCase
     {
         $this->checkout('delivery');
         $payment = Payment::firstOrFail();
-        $this->transactions = [array_merge($this->row('purchase', '320.65'), ['status' => 'DECLINED'])];
+        $this->transactions = [array_merge($this->row('purchase', '322.63'), ['status' => 'DECLINED'])];
         app(OnlinePayments::class)->sync($payment);
         $this->assertNull($payment->fresh()->paid_at);
-        $this->transactions = [$this->row('purchase', '320.65')];
+        $this->transactions = [$this->row('purchase', '322.63')];
         $this->artisan('payments:reconcile')->assertExitCode(0);
         $this->assertSame('paid', $payment->order->fresh()->payment_status);
-        $this->assertSame(32065, $payment->order->fresh()->collected_cents);
+        $this->assertSame(32263, $payment->order->fresh()->collected_cents);
     }
 
     public function test_settings_mask_helcim_secrets_and_test_without_charging(): void
@@ -259,14 +260,14 @@ class HelcimPaymentsTest extends TestCase
         [$product, , $response] = $this->checkout('delivery', 'business');
         $response->assertSessionHasErrors('payment');
         $payment = Payment::firstOrFail();
-        $this->assertSame(31225, $payment->amount_cents);
+        $this->assertSame(31423, $payment->amount_cents);
         $this->assertSame('creating', $payment->status);
         $this->outage = false;
         $this->post(route('payment.start', $payment->reference))->assertRedirect();
         $this->assertSame('pending', $payment->fresh()->status);
         $this->assertDatabaseCount('orders', 1);
         $this->assertSame('8.000', $product->inventory->fresh()->quantity_on_hand);
-        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/helcim-pay/initialize') && $request['amount'] === 312.25);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/helcim-pay/initialize') && $request['amount'] === 314.23);
     }
 
     public function test_duplicate_purchase_requires_review_and_customer_cannot_refund(): void

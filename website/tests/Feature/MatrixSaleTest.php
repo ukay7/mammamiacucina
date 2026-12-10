@@ -20,16 +20,17 @@ class MatrixSaleTest extends TestCase {
  }
  public function test_pos_requires_postal_and_service_and_persists_exact_quote_on_every_receipt():void {
   [$u,$p,$q,$customer]=$this->setupSale();
+  DB::table('delivery_rates')->where(['service_code'=>'bullet','from_zone'=>8,'to_zone'=>3])->update(['amount_cents'=>10000]);
   $this->postJson(route('admin.pos.quote'),array_diff_key($q,['postal_code'=>true]))->assertUnprocessable();
   $this->postJson(route('admin.pos.quote'),array_diff_key($q,['delivery_service'=>true]))->assertUnprocessable();
-  $this->postJson(route('admin.pos.delivery-options'),['postal_code'=>'M1P','country'=>'Canada'])->assertOk()->assertJsonCount(5,'services')->assertJsonPath('services.0.amount_cents',5876);
-  $quote=$this->postJson(route('admin.pos.quote'),$q)->assertOk()->assertJsonPath('delivery',5876)->assertJsonPath('product_tax',50)->assertJsonPath('delivery_tax',764)->assertJsonPath('total',7690)->json();
-  $this->postJson(route('admin.pos.store'),$customer+['quote'=>$quote['quote']])->assertOk()->assertJsonPath('total',7690);
+  $this->postJson(route('admin.pos.delivery-options'),['postal_code'=>'M1P','country'=>'Canada'])->assertOk()->assertJsonCount(5,'services')->assertJsonPath('services.0.amount_cents',13500);
+  $quote=$this->postJson(route('admin.pos.quote'),$q)->assertOk()->assertJsonPath('delivery',13500)->assertJsonPath('product_tax',50)->assertJsonPath('delivery_tax',1755)->assertJsonPath('total',16305)->json();
+  $this->postJson(route('admin.pos.store'),$customer+['quote'=>$quote['quote']])->assertOk()->assertJsonPath('total',16305);
   $order=Order::firstOrFail();
-  $this->assertDatabaseHas('orders',['id'=>$order->id,'delivery_service_name'=>'Bullet','delivery_from_postal'=>'M2N','delivery_to_postal'=>'M1P 1A1','delivery_from_zone'=>8,'delivery_to_zone'=>3,'delivery_rate_cents'=>5876,'delivery_tax_cents'=>764,'tax_cents'=>814]);
-  foreach([route('admin.pos.receipt',$order),route('admin.orders.print',$order),route('admin.orders.show',$order)] as $url)$this->get($url)->assertOk()->assertSee('Bullet')->assertSee('M2N')->assertSee('M1P 1A1')->assertSee('Zone 8')->assertSee('58.76');
-  GeneralSetting::findOrFail(1)->update(['warehouse_postal_code'=>'M1P']);DB::table('delivery_rates')->update(['amount_cents'=>100]);
-  $this->get(route('admin.pos.receipt',$order))->assertOk()->assertSee('M2N')->assertSee('58.76');
+  $this->assertDatabaseHas('orders',['id'=>$order->id,'delivery_service_name'=>'Bullet','delivery_from_postal'=>'M2N','delivery_to_postal'=>'M1P 1A1','delivery_from_zone'=>8,'delivery_to_zone'=>3,'delivery_rate_cents'=>13500,'delivery_tax_cents'=>1755,'tax_cents'=>1805]);
+  foreach([route('admin.pos.receipt',$order),route('admin.orders.print',$order),route('admin.orders.show',$order)] as $url)$this->get($url)->assertOk()->assertSee('Bullet')->assertSee('M2N')->assertSee('M1P 1A1')->assertSee('Zone 8')->assertSee('135.00')->assertSee('17.55');
+  GeneralSetting::findOrFail(1)->update(['warehouse_postal_code'=>'M1P','fuel_surcharge_basis_points'=>0]);DB::table('delivery_rates')->update(['amount_cents'=>100]);
+  $this->get(route('admin.pos.receipt',$order))->assertOk()->assertSee('M2N')->assertSee('135.00')->assertDontSee('fuel surcharge');
   $this->postJson(route('admin.pos.store'),$customer+['quote'=>$quote['quote']])->assertOk();$this->assertDatabaseCount('orders',1);
  }
  public function test_pos_rejects_changed_postal_service_price_origin_and_unavailable_route():void {
@@ -49,13 +50,20 @@ class MatrixSaleTest extends TestCase {
   $this->get(route('admin.pos.receipt',$o))->assertOk()->assertSee('Pick up')->assertDontSee('Zone 8');
  }
  public function test_admin_amendment_reprices_route_and_clears_pickup_snapshot():void {
-  [$u,$p,$q,$customer]=$this->setupSale();$route=app(DeliveryQuote::class)->quote('M2N','M1P 1A1','bullet');
+  [$u,$p,$q,$customer]=$this->setupSale();
+  $settings=GeneralSetting::findOrFail(1);
+  $settings->update(['fuel_surcharge_basis_points'=>0]);
+  $route=app(DeliveryQuote::class)->quote('M2N','M1P 1A1','bullet');
   $o=Order::create(array_merge($customer,$route,['checkout_token'=>(string)\Illuminate\Support\Str::uuid(),'number'=>'matrix-order','source'=>'website','status'=>'placed','fulfillment'=>'delivery','subtotal_cents'=>1000,'tax_cents'=>50,'tax_basis_points'=>500]));
   $item=$o->items()->create(['product_id'=>$p->id,'name'=>'Cake','quantity'=>1,'unit_cents'=>1000,'line_cents'=>1000]);
-  $d=$customer+['revision'=>0,'fulfillment'=>'delivery','delivery'=>'37.34','tax'=>'0.50','tax_mode'=>'recalculate','reason'=>'Change courier','items'=>[$item->id=>['quantity'=>1,'unit_price'=>'10.00']]];$d['delivery_service']='direct';
+  $settings->update(['fuel_surcharge_basis_points'=>3500]);
+  $d=$customer+['revision'=>0,'fulfillment'=>'delivery','delivery'=>'58.76','tax'=>'0.50','tax_mode'=>'recalculate','reason'=>'Update quantity','items'=>[$item->id=>['quantity'=>2,'unit_price'=>'10.00']]];
   $this->post(route('admin.orders.amend',$o),$d)->assertRedirect()->assertSessionHasNoErrors();
-  $this->assertSame('Direct',$o->fresh()->delivery_service_name);$this->assertEquals(3734,$o->fresh()->delivery_rate_cents);$this->assertSame(485,$o->fresh()->delivery_tax_cents);
-  $d['revision']=1;$d['fulfillment']='pickup';$this->post(route('admin.orders.amend',$o),$d)->assertRedirect()->assertSessionHasNoErrors();
-  $this->assertNull($o->fresh()->delivery_service);$this->assertNull($o->fresh()->delivery_to_postal);$this->assertEquals(0,$o->fresh()->delivery_cents);$this->assertSame(0,$o->fresh()->delivery_tax_cents);$this->assertEquals(50,$o->fresh()->tax_cents);
+  $this->assertEquals(5876,$o->fresh()->delivery_cents);
+  $d['revision']=1;$d['delivery_service']='direct';$d['delivery']='50.41';$d['reason']='Change courier';
+  $this->post(route('admin.orders.amend',$o),$d)->assertRedirect()->assertSessionHasNoErrors();
+  $this->assertSame('Direct',$o->fresh()->delivery_service_name);$this->assertEquals(5041,$o->fresh()->delivery_rate_cents);$this->assertSame(655,$o->fresh()->delivery_tax_cents);
+  $d['revision']=2;$d['fulfillment']='pickup';$this->post(route('admin.orders.amend',$o),$d)->assertRedirect()->assertSessionHasNoErrors();
+  $this->assertNull($o->fresh()->delivery_service);$this->assertNull($o->fresh()->delivery_to_postal);$this->assertEquals(0,$o->fresh()->delivery_cents);$this->assertSame(0,$o->fresh()->delivery_tax_cents);$this->assertEquals(100,$o->fresh()->tax_cents);
  }
 }

@@ -19,7 +19,7 @@ class AdminDeliveryRateTest extends TestCase {
  }
  public function test_matrix_comparison_directory_and_editor_render():void {
   $this->seed(DeliveryRateSeeder::class);$this->actingAs($this->staff());
-  $this->get('/admin/delivery-rates?from=M2N&to=M1P')->assertOk()->assertSee('$58.76')->assertSee('$37.34')->assertSee('$29.83')->assertSee('$18.65')->assertSee('$14.90')->assertSee('VISUAL RATE MATRIX');
+  $this->get('/admin/delivery-rates?from=M2N&to=M1P')->assertOk()->assertSee('$58.76')->assertSee('$37.34')->assertSee('$29.83')->assertSee('$18.65')->assertSee('$14.90')->assertSee('$79.33')->assertSee('VISUAL RATE MATRIX');
  }
  public function test_filters_unavailable_route_and_edit_form():void {
   $this->seed(DeliveryRateSeeder::class);$this->actingAs($this->staff());
@@ -34,8 +34,8 @@ class AdminDeliveryRateTest extends TestCase {
   $rate=DB::table('delivery_rates')->where(['service_code'=>'bullet','from_zone'=>8,'to_zone'=>3])->first();
   $url='/admin/delivery-rates/'.$rate->id;
   $this->put($url,['revision'=>0,'available'=>1,'amount'=>'42.19'])->assertRedirect('/admin/delivery-rates?service=bullet');
-  $this->assertSame(4219,app(DeliveryQuote::class)->quote('M2N','M1P','bullet')['delivery_cents']);
-  $this->assertSame(5876,app(DeliveryQuote::class)->quote('M1P','M2N','bullet')['delivery_cents']);
+  $this->assertSame(5696,app(DeliveryQuote::class)->quote('M2N','M1P','bullet')['delivery_cents']);
+  $this->assertSame(7933,app(DeliveryQuote::class)->quote('M1P','M2N','bullet')['delivery_cents']);
   $this->put($url,['revision'=>0,'available'=>1,'amount'=>'1'])->assertSessionHasErrors('rate');
   $this->put($url,['revision'=>1,'available'=>1,'amount'=>'-1'])->assertSessionHasErrors('amount');
   $this->put($url,['revision'=>1,'available'=>1,'amount'=>'1.234'])->assertSessionHasErrors('amount');
@@ -70,7 +70,7 @@ class AdminDeliveryRateTest extends TestCase {
   $this->assertNotContains('bullet',array_column($options['services'],'code'));
   try{app(DeliveryQuote::class)->quote('M2N','M1P','bullet');$this->fail('Inactive quote accepted');}catch(\Illuminate\Validation\ValidationException $e){$this->assertArrayHasKey('delivery_service',$e->errors());}
   $this->put(route('admin.delivery.description','bullet'),['description'=>'Priority delivery','is_active'=>1,'notes'=>'Call courier first'])->assertSessionHasNoErrors();
-  $this->assertSame(5876,app(DeliveryQuote::class)->quote('M2N','M1P','bullet')['delivery_cents']);
+  $this->assertSame(7933,app(DeliveryQuote::class)->quote('M2N','M1P','bullet')['delivery_cents']);
   $this->assertStringContainsString('Call courier first',json_encode(app(DeliveryQuote::class)->options('M2N','M1P','Canada')));
  }
 }

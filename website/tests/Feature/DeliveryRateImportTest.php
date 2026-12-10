@@ -24,8 +24,12 @@ class DeliveryRateImportTest extends TestCase {
  }
  public function test_services_and_directional_unavailable_routes():void {
   $this->seed(DeliveryRateSeeder::class);$service=app(DeliveryQuote::class);
-  foreach(['bullet'=>5876,'direct'=>3734,'rush'=>2983,'same_day'=>1865,'overnight'=>1490] as $code=>$amount)$this->assertSame($amount,$service->quote('m2n 1a1','m1p 1a1',$code)['delivery_cents']);
-  $this->assertSame(1490,$service->quote('M2N','L6R','overnight')['delivery_cents']);
+  $options = collect($service->options('M2N', 'M1P', 'Canada')['services'])->keyBy('code');
+  foreach (['bullet'=>7933, 'direct'=>5041, 'rush'=>4027, 'same_day'=>2518, 'overnight'=>2012] as $code => $amount) {
+   $this->assertSame($amount, $options[$code]['amount_cents']);
+   $this->assertSame($amount, $service->quote('m2n 1a1', 'm1p 1a1', $code)['delivery_cents']);
+  }
+  $this->assertSame(2012,$service->quote('M2N','L6R','overnight')['delivery_cents']);
   $this->expectException(ValidationException::class);$service->quote('L6R','M2N','overnight');
  }
 }

@@ -40,7 +40,7 @@ class CustomerCatalogueTest extends TestCase
         $this->product('Inactive Cake', ['is_active' => false]);
         $this->product('Stockless Cake')->inventory()->create(['quantity_on_hand' => 0]);
         DB::table('customer_product_discounts')->insert(['customer_id' => $customer->id, 'product_id' => $first->id, 'discount_bps' => 1500, 'enabled' => true]);
-        GeneralSetting::findOrFail(1)->update(['pickup_address' => 'Test pickup address', 'tax_basis_points' => 0]);
+        GeneralSetting::findOrFail(1)->update(['pickup_address' => 'Test pickup address', 'tax_basis_points' => 0, 'delivery_cents' => 10000]);
 
         $page = $this->actingAs($buyer)->get(route('customer.catalogue'))->assertOk()
             ->assertSee('Visible Cake')->assertSee('Visible Tart')->assertSee('$17.00')->assertSee('15% off')
@@ -50,7 +50,8 @@ class CustomerCatalogueTest extends TestCase
         $this->post(route('customer.catalogue.cart'), ['catalogue_version' => $page->viewData('cartVersion'), 'selected' => [$first->id, $second->id], 'quantity' => [$first->id => 2, $second->id => 1]])
             ->assertRedirect($review)->assertSessionHas('storefront_cart', [$first->id => 2, $second->id => 1]);
         $this->get($review)->assertOk()->assertSee('Review & place order')->assertSee('Test pickup address')
-            ->assertSee($buyer->email)->assertSee('Additional order discount')->assertSee('$57.60');
+            ->assertSee($buyer->email)->assertSee('Additional order discount')->assertSee('$57.60')
+            ->assertSeeTextInOrder(['$135.00', 'Delivery tax (13.00%)', '$17.55', 'Delivery incl. tax', '$152.55', '$210.15']);
 
         $input = $this->checkoutInput($buyer);
         $this->from($review)->post(route('checkout.store'), array_replace($input, ['phone' => '']))

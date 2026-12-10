@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class GeneralSetting extends Model
 {
     protected $guarded = ['id'];
-    protected $hidden = ['invoice_eft_transit', 'invoice_eft_institution', 'invoice_eft_account'];
+    protected $hidden = ['invoice_eft_transit', 'invoice_eft_institution', 'invoice_eft_account', 'fuel_surcharge_basis_points'];
 
     public const DOCUMENT_COMPANY_NAME = 'Mamma Mia Cucina INC.';
     public const FINANCIAL_DOCUMENT_LAYOUTS = ['classic' => 'Original', 'compact' => 'Revised'];
@@ -72,6 +72,11 @@ class GeneralSetting extends Model
         return self::taxAtRate($deliveryCents, $this->delivery_tax_basis_points);
     }
 
+    public function deliveryWithFuel(int $baseCents): int
+    {
+        return $baseCents + self::taxAtRate($baseCents, $this->fuel_surcharge_basis_points);
+    }
+
     public static function taxAtRate(int $cents, int $rate): int
     {
         return intdiv($cents * $rate + 5000, 10000);
@@ -80,6 +85,6 @@ class GeneralSetting extends Model
     protected function casts(): array
     {
         return ['contact_links' => 'array', 'show_email' => 'boolean', 'show_phone' => 'boolean', 'opening_hours' => 'array', 'delivery_cents' => 'integer', 'tax_basis_points' => 'integer', 'revision' => 'integer',
-            'delivery_tax_basis_points' => 'integer', 'invoice_eft_transit' => 'encrypted', 'invoice_eft_institution' => 'encrypted', 'invoice_eft_account' => 'encrypted'];
+            'delivery_tax_basis_points' => 'integer', 'fuel_surcharge_basis_points' => 'integer', 'invoice_eft_transit' => 'encrypted', 'invoice_eft_institution' => 'encrypted', 'invoice_eft_account' => 'encrypted'];
     }
 }

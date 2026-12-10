@@ -13,7 +13,11 @@
 @php($lowest=collect($comparison)->whereNotNull('amount_cents')->min('amount_cents'))
 <div class="dr-comparison">@foreach($services as $service)
 @php($quote=$comparison[$service->code]??null)
-<div class="dr-option {{ $quote && $quote->amount_cents!==null && $quote->amount_cents===$lowest?'dr-best':'' }}"><h4>{{ $service->name }}</h4><strong>{{ !$quote || $quote->amount_cents===null?'Unavailable':'$'.number_format($quote->amount_cents/100,2) }}</strong>@if($quote && $quote->amount_cents!==null && $quote->amount_cents===$lowest)<span class="dr-chip">Lowest base rate</span>@endif<p>{{ $service->description }}</p>@if($quote)<a href="{{ route('admin.delivery.index',['service'=>$service->code,'edit'=>$quote->id,'from'=>$from,'to'=>$to]) }}#rate-editor">Edit this route →</a>@endif</div>
+<div class="dr-option {{ $quote && $quote->amount_cents!==null && $quote->amount_cents===$lowest?'dr-best':'' }}"><h4>{{ $service->name }}</h4><strong>{{ !$quote || $quote->amount_cents===null?'Unavailable':'$'.number_format($quote->amount_cents/100,2) }}</strong>@if($quote && $quote->amount_cents!==null && $quote->amount_cents===$lowest)<span class="dr-chip">Lowest base rate</span>@endif
+@if($service->is_active && $quote?->amount_cents !== null && $settings->fuel_surcharge_basis_points > 0)
+<small class="d-block">With fuel, before tax: ${{ number_format($settings->deliveryWithFuel($quote->amount_cents)/100,2) }}</small>
+@endif
+<p>{{ $service->description }}</p>@if($quote)<a href="{{ route('admin.delivery.index',['service'=>$service->code,'edit'=>$quote->id,'from'=>$from,'to'=>$to]) }}#rate-editor">Edit this route →</a>@endif</div>
 @endforeach</div>
 @else<p class="dr-muted mt-3 mb-0">Enter two postal codes or three-character prefixes to compare all five services.</p>@endif
 </section>
