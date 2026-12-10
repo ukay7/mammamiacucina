@@ -36,7 +36,7 @@ class QuotationTest extends TestCase
         $this->post(route('admin.customers.store'), $d)->assertSessionHasNoErrors();
         $u = User::where('email', 'biz@example.test')->firstOrFail();
         $this->assertNull($u->business_approved_at);
-        $this->assertNull($u->email_verified_at);
+        $this->assertNotNull($u->email_verified_at);
     }
 
     public function test_quote_calculations_snapshots_edit_print_and_delete(): void

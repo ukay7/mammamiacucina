@@ -177,8 +177,14 @@ class CustomerDocumentsTest extends TestCase
     public function test_search_type_filter_pagination_new_records_and_deleted_order_boundary(): void
     {
         $customer = $this->customer(); $this->actingAs($customer->user);
-        for ($i=0; $i<23; $i++) $this->order($customer, ['number' => 'SEARCH-'.str_pad($i,3,'0',STR_PAD_LEFT), 'manual_collected_cents' => 0]);
-        $first = $this->get(route('customer.documents',['document_type'=>'orders']))->assertOk()->viewData('documents');
+        for ($i = 0; $i < 23; $i++) {
+            $order = $this->order($customer, ['number' => 'SEARCH-'.str_pad($i, 3, '0', STR_PAD_LEFT), 'manual_collected_cents' => 0]);
+            app(CustomerInvoicing::class)->issue($order);
+        }
+        $first = $this->get(route('customer.documents',['document_type'=>'orders']))->assertOk()
+            ->assertSeeText('Showing 1 to 20 of 23 results')
+            ->assertSee('class="page-link"', false)
+            ->viewData('documents');
         $this->assertSame(23,$first->total()); $this->assertCount(20,$first);
         $second = $this->get(route('customer.documents',['document_type'=>'orders','documents_page'=>2]))->assertOk()->viewData('documents');
         $this->assertCount(3,$second); $this->assertSame([],array_intersect($first->pluck('id')->all(),$second->pluck('id')->all()));
@@ -188,6 +194,16 @@ class CustomerDocumentsTest extends TestCase
         $this->get(route('customer.documents',['document_search'=>'NEW-DOCUMENT']))->assertOk()->assertViewHas('documents',fn($p)=>$p->total()===0);
         $this->get(route('customer.documents.file',['kind'=>'invoice','document'=>$invoice->id]))->assertNotFound();
         $this->get(route('customer.documents',['document_type'=>'private']))->assertSessionHasErrors('document_type');
+
+        $profile = ['customer' => $customer, 'document_type' => 'orders', 'payment_method' => 'cash'];
+        $staffPage = $this->actingAs($this->admin())->get(route('admin.customers.show', $profile))->assertOk();
+        foreach (['page' => 'orders', 'invoices_page' => 'invoices', 'payments_page' => 'payments', 'documents_page' => 'documents'] as $parameter => $tab) {
+            $nextUrl = route('admin.customers.show', $profile + [$parameter => 2]).'#customer-'.$tab;
+            $staffPage->assertSee('class="page-link" href="'.e($nextUrl).'" rel="next"', false);
+        }
+
+        $this->get(route('admin.customers.show', $profile + ['payments_page' => 2]))->assertOk()
+            ->assertViewHas('paymentOrders', fn ($orders) => $orders->currentPage() === 2 && $orders->count() === 3);
     }
 
     public function test_receipt_versions_remain_separate_and_corrections_do_not_replace_original(): void

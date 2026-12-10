@@ -44,19 +44,18 @@ class SmtpSettingsTest extends TestCase {
   $this->assertSame('smtps',config('mail.mailers.configured_smtp.scheme'));
   SmtpSetting::first()->update(['enabled'=>false]);app(SmtpConfiguration::class)->apply();$this->assertSame('log',config('mail.default'));
  }
- public function test_saved_settings_send_test_and_real_registration_via_selected_transport():void {
-  config(['customer_accounts.auto_verify_individuals'=>false]);
+ public function test_saved_settings_send_test_and_password_reset_via_selected_transport():void {
   $this->actingAs($this->admin())->put(route('admin.email.update'),$this->data())->assertSessionHasNoErrors();
   Mail::extend('smtp',fn()=>new \Illuminate\Mail\Transport\ArrayTransport());
   $this->post(route('admin.email.test'),['recipient'=>'recipient@example.test'])->assertSessionHas('status');
   $messages=Mail::mailer('configured_smtp')->getSymfonyTransport()->messages();$this->assertCount(1,$messages);
   $this->assertSame('info@mammamiacucina.ca',$messages->first()->getOriginalMessage()->getFrom()[0]->getAddress());
   auth()->logout();$this->post(route('customer.register.store'),['name'=>'Email Customer','email'=>'newmail@example.test','phone'=>'12345','account_type'=>'individual','password'=>'test-password-123','password_confirmation'=>'test-password-123'])->assertRedirect(route('theme.index'));
-  $this->assertCount(2,Mail::mailer('configured_smtp')->getSymfonyTransport()->messages());
+  $this->assertCount(1,Mail::mailer('configured_smtp')->getSymfonyTransport()->messages());
   auth()->logout();$this->post(route('customer.password.send'),['email'=>'newmail@example.test'])->assertSessionHas('status');
-  $this->assertCount(3,Mail::mailer('configured_smtp')->getSymfonyTransport()->messages());
+  $this->assertCount(2,Mail::mailer('configured_smtp')->getSymfonyTransport()->messages());
   $this->assertDatabaseHas('email_history',['type'=>'smtp_test','recipient'=>'recipient@example.test']);
-  $this->assertDatabaseHas('email_history',['type'=>'verification','recipient'=>'newmail@example.test']);
+  $this->assertDatabaseMissing('email_history',['type'=>'verification','recipient'=>'newmail@example.test']);
   $this->assertDatabaseHas('email_history',['type'=>'password_reset','recipient'=>'newmail@example.test']);
  }
  public function test_connection_error_never_displays_provider_exception_or_credentials():void {

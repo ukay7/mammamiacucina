@@ -248,6 +248,97 @@ class CustomerPortalTest extends TestCase
         $this->assertDatabaseCount('order_settlements', 1);
     }
 
+    public function test_invoice_payment_filters_use_signed_collections_and_real_remaining_invoice_balances(): void
+    {
+        $buyer = $this->customer();
+        $cash = $this->invoice($buyer, 10000, 'REPORT-CASH');
+        $partial = $this->invoice($buyer, 25000, 'REPORT-PARTIAL');
+        $cleared = $this->invoice($buyer, 12000, 'REPORT-CORRECTION');
+        $online = $this->invoice($buyer, 20000, 'REPORT-GATEWAY');
+        $cancelled = $this->invoice($buyer, 99999, 'REPORT-CANCELLED');
+        $cancelled->order->updateQuietly(['status' => 'cancelled']);
+        $partial->update(['due_date' => '2026-12-28']);
+
+        foreach ([
+            [$cash, 'cash', 10000, 'payment', 'cash-paid'],
+            [$cash, 'cash', -10000, 'reversal', 'cash-reversed'],
+            [$partial, 'etransfer', 5000, 'payment', 'transfer-confirmed'],
+            [$cleared, 'cash', 12000, 'payment', 'cash-corrected'],
+            [$cleared, 'cash', -12000, 'correction_debit', 'cash-corrected-out'],
+            [$cleared, 'cheque', 12000, 'correction_credit', 'cash-corrected-to-cheque'],
+        ] as [$invoice, $method, $amount, $kind, $reference]) {
+            $invoice->order->settlements()->create([
+                'method' => $method, 'amount_cents' => $amount, 'entry_kind' => $kind,
+                'reference' => $reference, 'received_on' => '2026-12-10', 'note' => 'Report fixture',
+            ]);
+        }
+        $gateway = Payment::create(['order_id' => $online->order_id, 'reference' => (string) Str::uuid(), 'provider' => 'stripe',
+            'mode' => 'live', 'status' => 'partially_refunded', 'amount_cents' => 20000, 'refunded_cents' => 3000,
+            'transaction_id' => 'report-gateway-payment', 'currency' => 'CAD', 'paid_at' => '2026-12-10 15:30:00',
+            'expires_at' => '2026-12-10 16:00:00']);
+        \Illuminate\Support\Facades\DB::table('payment_refunds')->insert([
+            'payment_id' => $gateway->id, 'provider_refund_id' => 'report-itemized-refund', 'amount_cents' => 1000,
+            'status' => 'completed', 'created_at' => '2026-12-10 15:45:00', 'updated_at' => '2026-12-10 15:45:00',
+        ]);
+
+        $url = route('admin.invoice-payments.index');
+        $this->actingAs($this->admin());
+        $received = $this->get($url.'?status=received')->assertOk()->assertSee('Payment Received')
+            ->assertSee('cash-reversed')->assertSee('transfer-confirmed')->assertSee('report-itemized-refund')
+            ->assertSee('Gateway refund (date unavailable)');
+        $this->assertSame(['Net payments received' => 34000], $received->viewData('totals'));
+
+        $cashOnly = $this->get($url.'?status=cash')->assertOk()->assertSee('Cash Received')
+            ->assertSee('cash-reversed')->assertSee('cash-corrected-out')->assertDontSee('transfer-confirmed')
+            ->assertDontSee('cash-corrected-to-cheque')->assertDontSee('report-gateway-payment');
+        $this->assertSame(['Net cash received' => 0], $cashOnly->viewData('totals'));
+        $this->assertSame(['cash'], $cashOnly->viewData('payments')->getCollection()->pluck('method')->unique()->values()->all());
+
+        $outstanding = $this->get($url.'?status=outstanding')->assertOk()->assertSee('Outstanding Payments')
+            ->assertSee($cash->label)->assertSee($partial->label)->assertSee('2026-12-28')
+            ->assertDontSee($cleared->label)->assertDontSee($cancelled->label);
+        $this->assertSame(['Total outstanding' => 33000], $outstanding->viewData('totals'));
+        $this->assertSame(20000, $outstanding->viewData('payments')->getCollection()->firstWhere('order_id', $partial->order_id)->amount_cents);
+
+        $role = Role::create(['name' => 'Checkout review only', 'permissions' => ['payments.manage']]);
+        $reviewer = User::factory()->create(['role_id' => $role->id, 'is_active' => true]);
+        $this->actingAs($reviewer)->get($url)->assertOk()->assertDontSee('Outstanding Payments');
+        foreach (['received', 'outstanding', 'cash'] as $filter) {
+            $this->get($url.'?status='.$filter)->assertForbidden();
+            $this->get($url.'?status='.$filter.'&format=pdf')->assertForbidden();
+        }
+    }
+
+    public function test_invoice_payment_print_and_pdf_include_the_entire_filtered_report(): void
+    {
+        $buyer = $this->customer();
+        $invoice = $this->invoice($buyer, 10000, 'REPORT-EXPORT');
+        for ($line = 1; $line <= 37; $line++) {
+            $invoice->order->settlements()->create([
+                'method' => 'cash', 'amount_cents' => 100, 'entry_kind' => 'payment',
+                'reference' => 'cash-line-'.str_pad((string) $line, 2, '0', STR_PAD_LEFT),
+                'received_on' => '2026-12-10', 'note' => 'Report fixture',
+            ]);
+        }
+        $invoice->order->settlements()->create([
+            'method' => 'etransfer', 'amount_cents' => 200, 'entry_kind' => 'payment',
+            'reference' => 'non-cash-line', 'received_on' => '2026-12-10', 'note' => 'Report fixture',
+        ]);
+
+        $url = route('admin.invoice-payments.index', ['status' => 'cash']);
+        $this->actingAs($this->admin())->get($url)->assertOk()->assertDontSee('cash-line-01')->assertDontSee('non-cash-line')
+            ->assertSee('Export PDF')->assertSee('Print')->assertSee('CAD $37.00');
+        $print = $this->get($url.'&format=print&page=2')->assertOk()->assertSee('Cash Received')
+            ->assertSee('cash-line-01')->assertSee('cash-line-37')->assertSee('Net cash received')->assertSee('CAD $37.00')
+            ->assertDontSee('non-cash-line')->assertDontSee('View payments');
+        $this->assertCount(37, $print->viewData('payments'));
+        $pdf = $this->get($url.'&format=pdf&page=2')->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'attachment; filename="invoice-payments-cash.pdf"');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        $this->assertGreaterThan(1, preg_match_all('/\/Type\s*\/Page\b/', $pdf->getContent()));
+        $this->actingAs($buyer)->get($url.'&format=pdf')->assertRedirect(route('customer.orders'));
+    }
+
     public function test_selected_invoices_consolidate_in_one_verified_helcim_receipt_and_webhook_is_idempotent(): void
     {
         $buyer = $this->customer();

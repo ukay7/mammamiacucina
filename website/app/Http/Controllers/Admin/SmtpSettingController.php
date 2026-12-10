@@ -46,6 +46,6 @@ class SmtpSettingController extends Controller {
    // SMTP exception text can contain credentials or server conversation details.
    return back()->withErrors(['smtp'=>$tested->delivery_method==='resend'?'API test failed. Check your Resend API key, verified sender domain, account limits and outbound HTTPS access to api.resend.com:443.':'Test email failed. Check the host, port, encryption, username and app password, and confirm the server can reach SMTP.']);
   }
-  return back()->with('status','Email provider accepted the test email. Email verification is now required for newly created customers. Check the recipient inbox and spam folder.');
+  return back()->with('status','Email provider accepted the test email. Check the recipient inbox and spam folder.');
  }
 }

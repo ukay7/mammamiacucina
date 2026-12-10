@@ -4,11 +4,11 @@
 <p><a class="btn btn-outline-primary" href="{{ route('admin.email.history') }}">Email History</a></p>
 <div class="panel panel-content" style="max-width:1000px">
 <h2>Outgoing email</h2>
-<p>Save and enable email delivery to send new verification emails, POS account invitations and password-reset emails through your provider.</p>
+<p>Enable email delivery to send account invitations, password resets and notifications through your provider.</p>
 <div class="alert {{ $settings->enabled?'alert-success':'alert-warning' }}" role="status">{{ $settings->enabled?'Email delivery is enabled. Use the test below to confirm delivery.':'Email delivery is not enabled here. Save valid credentials and enable delivery to send email.' }}</div>
 <div class="alert {{ $settings->ready()?'alert-success':'alert-warning' }}">
-@if($settings->ready())Email test passed at {{ \App\Support\BusinessTime::format($settings->tested_at,'d M Y H:i T') }}. New customers must verify their email. Provider acceptance does not guarantee inbox placement.
-@else Email delivery has not passed a test for the current settings. New Individual customers use the temporary auto-verification fallback when enabled; Business approval remains required. Save changes and send a successful test to enable email verification.
+@if($settings->ready())Email test passed at {{ \App\Support\BusinessTime::format($settings->tested_at,'d M Y H:i T') }}. Check the test recipient’s inbox to confirm delivery.
+@else Email delivery is awaiting a successful test for the current settings.
 @endif</div>
 <p>Saving email settings clears the previous test confirmation. Existing customers are not changed.</p>
 <form method="post" action="{{ route('admin.email.update') }}" autocomplete="off">@csrf @method('PUT')

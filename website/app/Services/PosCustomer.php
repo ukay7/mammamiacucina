@@ -1,8 +1,8 @@
 <?php
 namespace App\Services;
 
-use App\Models\{Customer, Product, User, Role, SmtpSetting};
-use Illuminate\Support\Facades\{DB, URL};
+use App\Models\{Customer, Product, User, Role};
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -42,13 +42,11 @@ class PosCustomer
             $user->forceFill(['name'=>trim($data['first_name'].' '.($data['last_name'] ?? '')), 'email'=>$email,
                 'phone'=>$data['phone'] ?? null, 'account_type'=>$data['account_type'], 'is_active'=>true,
                 'role_id'=>Role::where('name','Customer')->value('id'), 'password'=>Str::random(64),
-                'email_verified_at'=>$data['account_type']==='individual' && SmtpSetting::autoVerifyIndividual() ? now() : null])->save();
+                'email_verified_at'=>now()])->save();
             $customer = $user->customerRecord();
             $customer->update(collect($data)->only(array_merge(BusinessDetails::FIELDS, ['address','city','province','postal_code','country']))->all());
             DB::afterCommit(function () use ($user) {
-                if ($user->email_verified_at) return;
-                $url = URL::temporarySignedRoute('customer.invite',now()->addDays(2),['user'=>$user->id,'hash'=>sha1($user->email)]);
-                try { app(OutgoingEmail::class)->template('pos_invitation',$user->email,['verification_url'=>$url,'expires_minutes'=>2880],$user); }
+                try { app(CustomerEmails::class)->sendAccountInvitation($user); }
                 catch (\Throwable $e) { report($e); }
             });
             return $customer->load('user');

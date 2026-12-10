@@ -33,12 +33,15 @@ class AccountingController extends Controller
             'payment_status' => ['nullable', Rule::in(['unpaid', 'pending', 'paid', 'partially_refunded', 'refunded', 'failed', 'cancelled', 'review'])],
             'invoice_status' => $kind === 'sales' ? 'nullable|in:issued,not_issued,outstanding,settled' : 'nullable|in:outstanding,settled',
             'document_type' => ['nullable', Rule::in(array_keys(AccountingDocuments::TYPES))],
+            'document_number' => 'nullable|string|max:150',
         ];
         $filters = array_filter($request->validate(array_intersect_key($rules, array_flip($active)) + ['format' => 'nullable|in:csv,print']),
             fn ($value) => $value !== null);
-        $filters['to'] ??= BusinessTime::today()->toDateString();
-        $filters['from'] ??= CarbonImmutable::parse($filters['to'], BusinessTime::zone())->subDays(29)->toDateString();
-        if (in_array('from', $active) && ($filters['to'] < $filters['from']
+        if (! isset($filters['document_number'])) {
+            $filters['to'] ??= BusinessTime::today()->toDateString();
+            $filters['from'] ??= CarbonImmutable::parse($filters['to'], BusinessTime::zone())->subDays(29)->toDateString();
+        }
+        if (in_array('from', $active) && isset($filters['from'], $filters['to']) && ($filters['to'] < $filters['from']
             || CarbonImmutable::parse($filters['from'])->diffInDays(CarbonImmutable::parse($filters['to'])) > 366)) {
             throw ValidationException::withMessages(['to' => 'Choose an ordered date range of up to 367 calendar days.']);
         }

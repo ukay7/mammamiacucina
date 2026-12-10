@@ -11,17 +11,16 @@ class CustomerController extends Controller {
   $d=$r->validate(['name'=>'required|string|max:100','email'=>'required|email|max:255|unique:users,email|unique:customers,email','password'=>'required|string|min:10|confirmed','account_type'=>'required|in:individual,business','phone'=>'nullable|string|max:40','address'=>'nullable|string|max:255','city'=>'nullable|string|max:100','province'=>'nullable|string|max:100','postal_code'=>'nullable|string|max:30','country'=>'nullable|string|max:100','website'=>'nullable|url:http,https|max:255'] + \App\Services\BusinessDetails::rules($r->input('account_type')==='business'));
   $customer=\Illuminate\Support\Facades\DB::transaction(function()use($d){
    $user=new \App\Models\User;
-   $user->forceFill(\Illuminate\Support\Arr::only($d,['name','email','password','phone','account_type'])+['is_active'=>true,'email_verified_at'=>$d['account_type']==='individual' && \App\Models\SmtpSetting::autoVerifyIndividual()?now():null])->save();
+   $user->forceFill(\Illuminate\Support\Arr::only($d,['name','email','password','phone','account_type'])+['is_active'=>true,'email_verified_at'=>now()])->save();
    $customer=$user->customerRecord();
    $customer->update(\Illuminate\Support\Arr::only($d,array_merge(['address','city','province','postal_code','country','website'],\App\Services\BusinessDetails::FIELDS)));
    return $customer;
   });
-  if(!$customer->user->email_verified_at && (\App\Models\SmtpSetting::find(1)?->ready()??false)){
-   $user=$customer->user;$url=\Illuminate\Support\Facades\URL::temporarySignedRoute('customer.invite',now()->addDays(2),['user'=>$user->id,'hash'=>sha1($user->email)]);
-   try{app(\App\Services\OutgoingEmail::class)->template('admin_invitation',$user->email,['verification_url'=>$url,'expires_minutes'=>2880],$user);}
-   catch(\Throwable $e){return redirect()->route('admin.customers.edit',$customer)->withErrors(['email'=>'Customer created, but the invitation could not be sent. Resend verification or verify manually after checking the customer identity.']);}
+  if(\App\Models\SmtpSetting::find(1)?->ready()){
+   try{app(\App\Services\CustomerEmails::class)->sendAccountInvitation($customer->user);}
+   catch(\Throwable $e){return redirect()->route('admin.customers.show',$customer)->withErrors(['email'=>'Customer created. The welcome email could not be sent. The customer can sign in with their account password.']);}
   }
-  return redirect()->route('admin.customers.show',$customer)->with('status','Customer created. Login uses the email and password you entered. Business accounts still require approval and email verification.');
+  return redirect()->route('admin.customers.show',$customer)->with('status',$customer->user->businessApprovalPending()?'Business customer created and awaiting approval.':'Customer created. Login uses the email and password you entered.');
  }
  public function index(Request $request,\App\Services\CustomerColumns $columns){
   $columnLabels=$columns->labels();$selectedColumns=$columns->selected($request);
@@ -62,7 +61,7 @@ class CustomerController extends Controller {
    \Illuminate\Support\Facades\Validator::make($customer->fresh()->toArray(),\App\Services\BusinessDetails::rules(true))->validate();
    if(!$user->business_approved_at)$user->forceFill(['business_approved_at'=>now(),'business_approved_by'=>auth()->id()])->save();
   });
-  return back()->with('status','Business account approved. Business pricing and dashboard access are available after email verification.');
+  return back()->with('status',$customer->user->email_verified_at?'Business account approved. Business pricing and dashboard access are available.':'Business account approved. The customer still needs to verify their email.');
  }
  public function show(Request $request, Customer $customer){
   $customer->load('user')->loadCount('orders');

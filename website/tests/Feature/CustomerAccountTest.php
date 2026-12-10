@@ -13,12 +13,20 @@ class CustomerAccountTest extends TestCase {
   $this->actingAs($this->customer(['email_verified_at'=>null]))->post('/checkout')->assertRedirect(route('customer.verify.notice'));
   $this->assertDatabaseCount('orders',0);
  }
- public function test_registration_and_verification():void{
-  $message='';Mail::shouldReceive('raw')->once()->withArgs(function($text,$callback)use(&$message){$message=$text;return true;});
+ public function test_registration_preserves_cart_and_separate_business_approval():void{
+  Mail::shouldReceive('raw')->never();
   $this->withSession(['storefront_cart'=>[12=>2]])->post(route('customer.register.store'),['name'=>'New Customer','email'=>'NEW@example.test','phone'=>'12345','account_type'=>'business','business_bin'=>'BIN123','business_name'=>'Test Business','business_phone'=>'555123','business_email'=>'business@example.test','password'=>'strong-password-123','password_confirmation'=>'strong-password-123'])->assertRedirect(route('theme.index'))->assertSessionHas('storefront_cart',[12=>2]);
-  $u=User::where('email','new@example.test')->firstOrFail();$this->assertTrue(Hash::check('strong-password-123',$u->password));$this->assertNull($u->email_verified_at);$this->assertFalse($u->hasAdminPermission('orders.manage'));
-  preg_match('~https?://[^\s]+~',$message,$m);$this->get($m[0])->assertRedirect(route('customer.business.pending'));$this->assertNotNull($u->fresh()->email_verified_at);
-  $this->get($m[0].'x')->assertForbidden();
+  $u=User::where('email','new@example.test')->firstOrFail();$this->assertTrue(Hash::check('strong-password-123',$u->password));$this->assertNotNull($u->email_verified_at);$this->assertFalse($u->hasAdminPermission('orders.manage'));
+  $this->get(route('customer.orders'))->assertRedirect(route('customer.business.pending'));
+ }
+ public function test_preexisting_unverified_customer_still_uses_their_own_signed_link():void{
+  $owner=$this->customer(['email_verified_at'=>null]);
+  $url=\Illuminate\Support\Facades\URL::temporarySignedRoute('customer.verify',now()->addHour(),['id'=>$owner->id,'hash'=>sha1($owner->email)]);
+  $other=$this->customer(['email'=>'other@example.test']);
+  $this->actingAs($other)->get($url)->assertForbidden();
+  $this->actingAs($owner)->get($url.'x')->assertForbidden();
+  $this->assertNull($owner->fresh()->email_verified_at);
+  $this->get($url)->assertRedirect();$this->assertNotNull($owner->fresh()->email_verified_at);
  }
  public function test_existing_email_login_and_staff_restriction():void{
   $u=$this->customer(['password'=>'strong-password-123']);

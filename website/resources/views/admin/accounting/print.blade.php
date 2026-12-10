@@ -15,7 +15,12 @@
 <body>
     <button type="button" onclick="window.print()">Print / Save PDF</button>
     <h1>{{ $title }}</h1>
-    @if(in_array('from', $active))<p>{{ $filters['from'] }} to {{ $filters['to'] }}</p>
+    @if(isset($filters['document_number']))<p>Document or cheque number: {{ $filters['document_number'] }}</p>@endif
+    @if(in_array('from', $active))
+        @if(isset($filters['from'], $filters['to']))<p>{{ $filters['from'] }} to {{ $filters['to'] }}</p>
+        @elseif(isset($filters['from']))<p>From {{ $filters['from'] }}</p>
+        @elseif(isset($filters['to']))<p>Through {{ $filters['to'] }}</p>
+        @else<p>All dates</p>@endif
     @elseif(in_array('to', $active))<p>As of {{ $filters['to'] }}</p>@endif
     <p>{{ $description }}</p>
     @include('admin.accounting.table')

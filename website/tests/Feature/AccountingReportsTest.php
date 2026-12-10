@@ -207,6 +207,67 @@ class AccountingReportsTest extends TestCase
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
     }
 
+    public function test_document_number_lookup_finds_old_and_colliding_numbers_and_respects_other_filters(): void
+    {
+        $this->travelTo(BusinessTime::start('2025-02-03'));
+        $admin = $this->accountant();
+        $order = $this->order();
+        $order->updateQuietly(['number' => 'mmc-3014', 'paid_at' => now(), 'manual_collected_cents' => 1000]);
+        $other = $this->order();
+        $other->invoice()->create(['number' => 3014, 'total_cents' => 11000, 'snapshot' => [], 'issued_at' => now()]);
+        $entry = $order->settlements()->create(['entry_kind' => 'payment', 'amount_cents' => 1200, 'method' => 'cheque',
+            'reference' => '008532', 'note' => 'Cheque payment']);
+        $receipt = DB::table('customer_receipts')->insertGetId(['number' => 'CR-003014', 'customer_id' => $other->customer_id,
+            'customer_snapshot' => '{}', 'total_cents' => 5000, 'request_key' => (string) Str::uuid(), 'request_hash' => str_repeat('c', 64)]);
+        DB::table('customer_receipt_lines')->insert(['customer_receipt_id' => $receipt, 'customer_id' => $other->customer_id,
+            'client_key' => (string) Str::uuid(), 'method' => 'cheque', 'amount_cents' => 5000, 'payment_date' => '2025-02-03',
+            'reference' => '008532', 'clearance_reference' => 'Bank_14%', 'status' => 'cleared', 'planned_allocations' => '[]']);
+        $receiptEvent = ['customer_receipt_id' => $receipt, 'actor_name' => 'Reviewer', 'reason' => 'Cheque', 'created_at' => now()];
+        DB::table('customer_receipt_events')->insert($receiptEvent + ['action' => 'record', 'snapshot' => json_encode(['lines' => [['reference' => '008532']]])]);
+        DB::table('customer_receipt_events')->insert($receiptEvent + ['action' => 'clear', 'snapshot' => json_encode(['lines' => [['reference' => '008532', 'clearance_reference' => 'Bank_14%']]])]);
+        $this->travelTo(BusinessTime::start('2026-12-11'));
+        $this->actingAs($admin);
+        $search = fn ($number, $filters = []) => $this->reportWithExports('documents', ['document_number' => $number] + $filters);
+        $all = $search('3014');
+        $this->assertEqualsCanonicalizing(['Invoice', 'Original payment receipt', 'Payment or adjustment', 'Account receipt', 'Account receipt'], array_column($all, 1));
+        $this->assertSame('INV-3014', $search('inv-3014')[0][2]);
+        $this->assertSame('PAY-mmc-3014', $search('PAY-MMC-3014')[0][9]);
+        $this->assertSame('RCPT-'.$entry->id.', 008532', $search('rcpt-'.$entry->id)[0][9]);
+        $this->assertCount(2, $search('CR-003014'));
+        $this->assertCount(3, $search('008532'));
+        $this->assertCount(1, $search('BANK_14%'));
+        $this->assertSame([], $search('BANK%'));
+        $this->assertSame([], $search('8532'));
+        $this->assertSame([], $search('3014', ['from' => '2026-01-01']));
+        $this->assertCount(1, $search('3014', ['to' => '2025-02-03', 'document_type' => 'invoice', 'customer' => $other->customer_id]));
+        $this->assertSame([], $search('inv-3014', ['customer' => $order->customer_id]));
+        $order->updateQuietly(['paid_at' => null]);
+        $this->assertNull($search('PAY-MMC-3014')[0][0]);
+        $this->assertSame([], $search('PAY-MMC-3014', ['from' => '2025-02-01']));
+    }
+
+    public function test_credit_refund_cheque_and_adjustment_numbers_find_their_saved_documents(): void
+    {
+        $order = $this->order();
+        $accountant = $this->accountant();
+        $refund = $order->refunds()->create(['number' => 'RF-03012', 'customer_id' => $order->customer_id, 'request_key' => (string) Str::uuid(),
+            'request_hash' => str_repeat('a', 64), 'preview_hash' => str_repeat('b', 64), 'total_cents' => 1200, 'tax_cents' => 0,
+            'reason' => 'Returned items', 'snapshot' => []]);
+        $line = $refund->lines()->create(['client_key' => (string) Str::uuid(), 'method' => 'cheque', 'amount_cents' => 1200, 'tax_cents' => 0,
+            'refund_date' => '2025-01-01', 'reference' => 'RET-0015', 'status' => 'cleared']);
+        $line->credit()->create(['number' => 'CN-03012', 'order_id' => $order->id, 'customer_id' => $order->customer_id,
+            'amount_cents' => 1200, 'tax_cents' => 0, 'snapshot' => []]);
+        $refund->events()->create(['action' => 'clear', 'description' => 'Cleared', 'created_at' => now(),
+            'snapshot' => ['confirmed_cents' => 1200, 'lines' => [['reference' => 'RET-0015']]]]);
+        $order->revisions()->create(['created_by' => $accountant->id, 'customer_id' => $order->customer_id, 'revision' => 1,
+            'number' => 'ADJ-03012', 'reason' => 'Correction', 'difference_cents' => -100, 'tax_difference_cents' => 0,
+            'before' => [], 'after' => [], 'stock_returns' => [], 'brand' => []]);
+        $this->actingAs($accountant);
+        $rows = $this->reportWithExports('documents', ['document_number' => '3012']);
+        $this->assertEqualsCanonicalizing(['CN-03012', 'RF-03012', 'ADJ-03012'], array_column($rows, 2));
+        $this->assertSame('RF-03012', $this->reportWithExports('documents', ['document_number' => 'ret-0015'])[0][2]);
+    }
+
     public function test_weekly_review_groups_split_receipt_uses_local_dates_and_keeps_original_payments(): void
     {
         $week = BusinessTime::today()->subWeek()->startOfWeek()->toDateString();

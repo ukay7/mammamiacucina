@@ -10,7 +10,7 @@
             @php
                 $label = match ($key) {
                     'to' => in_array('from', $active) ? 'To' : 'As of', 'customer' => 'Customer #', 'product' => 'Product ID',
-                    'method' => 'Payment method', 'document_type' => 'Document type', 'invoice_status' => 'Invoice status',
+                    'method' => 'Payment method', 'document_number' => 'Document or cheque number', 'document_type' => 'Document type', 'invoice_status' => 'Invoice status',
                     'payment_status' => 'Payment status', 'transaction' => 'Transaction type', default => ucfirst($key),
                 };
                 $choices = match ($key) {
@@ -30,6 +30,8 @@
                         @unless($key === 'source')<option value="">All</option>@endunless
                         @foreach($choices as $value => $name)<option value="{{ $value }}" @selected((string) ($filters[$key] ?? '') === (string) $value)>{{ $name }}</option>@endforeach
                     </select>
+                @elseif($key === 'document_number')
+                    <input class="form-control" name="document_number" type="text" maxlength="150" value="{{ $filters[$key] ?? '' }}">
                 @else
                     <input class="form-control" name="{{ $key }}" type="{{ in_array($key, ['from', 'to']) ? 'date' : 'number' }}"
                         @if(in_array($key, ['customer', 'product'])) min="1" @endif value="{{ $filters[$key] ?? '' }}">

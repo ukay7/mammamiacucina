@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Models\Banner;
 use App\Models\Category;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -24,6 +25,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Paginator::useBootstrapFour();
+        Paginator::defaultView('partials.pagination');
+
         View::composer(['admin.pricing-lists.index','admin.quotations.index','admin.notifications.show','admin.notifications.review'], function ($view) {
             $data=$view->getData();
             $records=$data['lists'] ?? $data['quotations'] ?? $data['deliveries'] ?? array_slice($data['review']['rows'] ?? [], 0, 100);

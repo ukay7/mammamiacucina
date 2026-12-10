@@ -10,19 +10,19 @@ class EmailManagementTest extends TestCase {
  private function admin(){return User::factory()->create(['is_active'=>true,'role_id'=>Role::where('is_super',true)->value('id')]);}
  private function settings():SmtpSetting{return SmtpSetting::forceCreate(['id'=>1,'enabled'=>true,'host'=>'smtp.gmail.com','port'=>587,'encryption'=>'tls','username'=>'test@example.test','password'=>'test-secret','from_address'=>'test@example.test','from_name'=>'Test','revision'=>1]);}
  public function test_readiness_requires_successful_test_for_current_revision():void {
-  $this->actingAs($this->admin());$s=$this->settings();$this->assertTrue(SmtpSetting::autoVerifyIndividual());
+  $this->actingAs($this->admin());$s=$this->settings();$this->assertFalse($s->ready());
   $this->mock(OutgoingEmail::class)->shouldReceive('template')->once()->andReturn(new EmailHistory(['status'=>'accepted']));
-  $this->post(route('admin.email.test'),['recipient'=>'test@example.test'])->assertSessionHasNoErrors();$this->assertTrue($s->fresh()->ready());$this->assertFalse(SmtpSetting::autoVerifyIndividual());
+  $this->post(route('admin.email.test'),['recipient'=>'test@example.test'])->assertSessionHasNoErrors();$this->assertTrue($s->fresh()->ready());
   $data=$s->fresh()->only(['enabled','host','port','encryption','username','from_address','from_name','revision']);$data['password']='';
   $this->put(route('admin.email.update'),$data)->assertSessionHasNoErrors();$this->assertFalse($s->fresh()->ready());
   $data['revision']=2;$data['encryption']='ssl';$this->put(route('admin.email.update'),$data)->assertSessionHasErrors('port');
  }
- public function test_registration_requires_link_when_smtp_ready_and_send_failure_does_not_verify():void {
+ public function test_registration_verifies_immediately_even_when_smtp_is_ready():void {
   $s=$this->settings();$s->update(['tested_at'=>now(),'tested_revision'=>1]);
-  Mail::shouldReceive('raw')->once()->andThrow(new \RuntimeException('failure'));
-  $this->post(route('customer.register.store'),['name'=>'Email Buyer','email'=>'buyer@example.test','phone'=>'123','account_type'=>'individual','password'=>'long-password-123','password_confirmation'=>'long-password-123'])->assertSessionHasErrors('email');
-  $user=User::where('email','buyer@example.test')->firstOrFail();$this->assertNull($user->email_verified_at);$this->assertTrue($s->fresh()->ready());
-  $this->actingAs($user)->get(URL::temporarySignedRoute('customer.verify',now()->addMinutes(60),['id'=>$user->id,'hash'=>sha1($user->email)]))->assertRedirect();$this->assertNotNull($user->fresh()->email_verified_at);
+  Mail::shouldReceive('raw')->never();
+  $this->post(route('customer.register.store'),['name'=>'Email Buyer','email'=>'buyer@example.test','phone'=>'123','account_type'=>'individual','password'=>'long-password-123','password_confirmation'=>'long-password-123'])->assertSessionHasNoErrors();
+  $user=User::where('email','buyer@example.test')->firstOrFail();$this->assertNotNull($user->email_verified_at);$this->assertTrue($s->fresh()->ready());
+  $this->post(route('customer.verify.resend'))->assertSessionHas('status','Your email is already verified.');
  }
  public function test_manual_verification_is_audited_and_does_not_approve_business():void {
   $customer=User::factory()->create(['account_type'=>'business','is_active'=>true,'email_verified_at'=>null,'business_approved_at'=>null]);$profile=$customer->customerRecord();$url=route('admin.customers.verify-email',$profile);
@@ -40,7 +40,7 @@ class EmailManagementTest extends TestCase {
   $message=EmailTemplate::renderMessage('verification',['name'=>'Buyer','verification_url'=>'https://example.test/verify']);$this->assertSame('Hello Buyer',$message['subject']);$this->assertStringContainsString('https://example.test/verify',$message['body']);
   config(['mail.default'=>'array']);app(OutgoingEmail::class)->template('verification','buyer@example.test',['name'=>'Buyer','verification_url'=>'https://example.test/verify']);$this->assertDatabaseHas('email_history',['subject'=>'Hello Buyer','recipient'=>'buyer@example.test']);
  }
- public function test_unaccepted_test_does_not_enable_verification():void {
+ public function test_unaccepted_test_keeps_email_provider_unconfirmed():void {
   $this->actingAs($this->admin());$s=$this->settings();$this->mock(OutgoingEmail::class)->shouldReceive('template')->once()->andReturn(new EmailHistory(['status'=>'logged_only']));$this->post(route('admin.email.test'),['recipient'=>'test@example.test'])->assertSessionHasErrors('smtp');$this->assertFalse($s->fresh()->ready());
  }
 }

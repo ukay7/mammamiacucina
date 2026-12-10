@@ -27,6 +27,8 @@
 .mmc-admin .custom-control-input:checked~.custom-control-label::before {background:var(--theme-primary,#8e0718);border-color:var(--theme-primary,#8e0718)}
 .mmc-admin .badge-light {background:var(--admin-soft,#efe3cb);color:var(--theme-text,#775727);padding:7px;font-weight:400}
 .mmc-admin .page-item.active .page-link {background:var(--theme-primary,#8e0718);border-color:var(--theme-primary,#8e0718)}
+.mmc-pagination {display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem}
+.mmc-pagination .pagination {margin:0;flex-wrap:wrap}
 .mmc-admin .table td {vertical-align:middle}
 .mmc-admin .table thead th {border-color:#dfcba5;color:#8b6b3c}
 .mmc-admin .table td {border-color:#eee1cc}

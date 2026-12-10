@@ -6,8 +6,7 @@ use App\Models\{User,Role,Product,Order};
 use Illuminate\Support\Facades\{Mail,Password,Hash};
 class PosCustomerAccountTest extends TestCase {
  use RefreshDatabase;
- public function test_new_pos_account_verifies_resets_and_sees_order():void {
-  config(['customer_accounts.auto_verify_individuals'=>false]);
+ public function test_new_pos_account_can_set_password_and_see_order_without_verifying_email():void {
   $messages=[];Mail::shouldReceive('raw')->andReturnUsing(function($text,$callback)use(&$messages){$messages[]=$text;});
   $admin=User::factory()->create(['role_id'=>Role::where('is_super',true)->value('id'),'is_active'=>true]);$this->actingAs($admin);
   $p=Product::create(['category_id'=>1,'slug'=>'pos-account','premium_marketing_name'=>'Cake','qr_code'=>'PC1','is_active'=>true,'total_selling_price_cad'=>10]);
@@ -18,11 +17,12 @@ class PosCustomerAccountTest extends TestCase {
   $data=['quote'=>$quote,'customer_id'=>$id,'packing_confirmed'=>1,'payment_method'=>'cash','payment_status'=>'paid'];
   $this->postJson(route('admin.pos.store'),$data)->assertOk();
   $u=User::where('email','new@example.test')->firstOrFail();$o=Order::firstOrFail();
-  $this->assertEquals($u->customerRecord()->id,$o->customer_id);$this->assertEquals($admin->id,$o->created_by);$this->assertNull($u->email_verified_at);
+  $this->assertEquals($u->customerRecord()->id,$o->customer_id);$this->assertEquals($admin->id,$o->created_by);$this->assertNotNull($u->email_verified_at);
   $this->postJson(route('admin.pos.store'),$data)->assertOk();$this->assertDatabaseCount('orders',1);
-  // afterCommit mail runs on a real commit; RefreshDatabase wraps this test in a transaction.
-  $url=\Illuminate\Support\Facades\URL::temporarySignedRoute('customer.invite',now()->addHour(),['user'=>$u->id,'hash'=>sha1($u->email)]);
-  auth()->logout();$this->get($url)->assertRedirect(route('customer.password.forgot'));$this->assertNotNull($u->fresh()->email_verified_at);
+  $this->assertDatabaseHas('email_history',['type'=>'customer_account_invitation','recipient'=>$u->email]);
+  $this->assertStringContainsString(route('customer.password.forgot'),$messages[0]);
+  $this->assertStringNotContainsString('Verify your email',$messages[0]);
+  auth()->logout();
   $this->post(route('customer.password.send'),['email'=>$u->email])->assertSessionHas('status');
   $this->assertNotEmpty($messages);
   $token=Password::createToken($u);
@@ -53,6 +53,7 @@ class PosCustomerAccountTest extends TestCase {
   $fields=['business_bin'=>'BIN-POS','business_name'=>'POS Company','business_phone'=>'555123','business_email'=>'office@example.test'];
   $id=$this->postJson(route('admin.pos.customer'),$data+$fields)->assertOk()->assertJsonPath('pending',true)->json('customer.id');
   $u=User::where('email',$data['email'])->firstOrFail();$this->assertDatabaseHas('customers',$fields+['user_id'=>$u->id]);
+  $this->assertNotNull($u->email_verified_at);$this->assertNull($u->business_approved_at);
   $this->postJson(route('admin.pos.quote'),['customer_id'=>$id,'items'=>[['id'=>$p->id,'quantity'=>1]],'fulfillment'=>'pickup'])->assertUnprocessable();
   $this->assertDatabaseCount('orders',0);
  }

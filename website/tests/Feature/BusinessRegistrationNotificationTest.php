@@ -25,10 +25,10 @@ class BusinessRegistrationNotificationTest extends TestCase
         $this->post(route('customer.register.store'),$this->input())->assertSessionHasNoErrors();
         $user=User::where('email','owner@example.test')->sole();
         $entry=EmailHistory::where('type','business_registration_notification')->sole();
-        $this->assertNull($user->email_verified_at); $this->assertNull($user->business_approved_at);
+        $this->assertNotNull($user->email_verified_at); $this->assertNull($user->business_approved_at);
         $this->assertSame(['info@mammamiacucina.ca'],$entry->recipients());
         $this->assertSame('queued',$entry->status);
-        foreach(['Alex Owner','BIN-123','4165559999','business@example.test','Awaiting customer email verification',route('admin.customers.show',$user->customerRecord())] as $value) $this->assertStringContainsString($value,$entry->payload['body']);
+        foreach(['Alex Owner','BIN-123','4165559999','business@example.test','Email status at registration: Verified',route('admin.customers.show',$user->customerRecord())] as $value) $this->assertStringContainsString($value,$entry->payload['body']);
         $this->assertStringContainsString('&lt;script&gt;', $entry->payload['html']);
         $this->assertStringNotContainsString('<script>', $entry->payload['html']);
         $this->assertStringNotContainsString('strong-password', json_encode($entry->payload));
@@ -53,7 +53,7 @@ class BusinessRegistrationNotificationTest extends TestCase
         config(['mail.default'=>'array']);
         $this->post(route('customer.register.store'),$this->input())->assertSessionHasNoErrors();
         SmtpSetting::forceCreate(['id'=>1,'enabled'=>true,'delivery_method'=>'smtp','from_address'=>'mail@example.test','from_name'=>'Mamma Mia','revision'=>1,'tested_revision'=>1,'tested_at'=>now()]);
-        $this->mock(\App\Services\SmtpConfiguration::class,fn($mock)=>$mock->shouldReceive('apply')->once()->andReturnUsing(function(){
+        $this->mock(\App\Services\SmtpConfiguration::class,fn($mock)=>$mock->shouldReceive('apply')->atLeast()->once()->andReturnUsing(function(){
             config(['mail.mailers.configured_smtp'=>['transport'=>'array']]);
         }));
         $entry=EmailHistory::where('type','business_registration_notification')->sole();

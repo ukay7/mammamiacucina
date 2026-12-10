@@ -9,6 +9,7 @@ use App\Services\InvoicePayments;
 use App\Services\ReceivableAging;
 use App\Support\BusinessTime;
 use Carbon\CarbonImmutable;
+use Dompdf\{Dompdf, Options};
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -90,13 +91,46 @@ class InvoicePaymentController extends Controller
 
     public function adminIndex(Request $request, InvoicePaymentHistory $history)
     {
-        $filter = $request->validate(['status' => ['nullable', Rule::in(array_keys(InvoicePayment::STATUSES))]])['status'] ?? '';
+        $filters = $request->validate([
+            'status' => ['nullable', Rule::in(array_keys(InvoicePaymentHistory::FILTERS + InvoicePayment::STATUSES))],
+            'format' => 'nullable|in:print,pdf',
+        ]);
+        $filter = $filters['status'] ?? '';
+        $format = $filters['format'] ?? null;
         $user = $request->user();
         $canViewOrderPayments = ! $user->isWarehouseOnly()
             && ($user->hasAdminPermission('orders.view') || $user->hasAdminPermission('orders.manage'));
-        $payments = $history->paginate($filter, $canViewOrderPayments);
+        abort_if(isset(InvoicePaymentHistory::FILTERS[$filter]) && ! $canViewOrderPayments, 403);
 
-        return view('admin.invoice-payments', compact('filter', 'payments', 'canViewOrderPayments'));
+        [$payments, $totals] = $history->report($filter, $canViewOrderPayments, $format !== null);
+        $filterLabel = (InvoicePaymentHistory::FILTERS + InvoicePayment::STATUSES)[$filter] ?? 'All payments';
+        $description = match ($filter) {
+            'received' => 'Recorded payments, refunds, reversals and method corrections across all payment methods.',
+            'cash' => 'Confirmed cash activity, including any refunds, reversals or method corrections.',
+            'outstanding' => 'Current unpaid balances on issued invoices, including partially paid invoices.',
+            default => $canViewOrderPayments
+                ? 'Received amounts show the original payment or its allocation to each invoice. Card attempts show the amount requested.'
+                : 'Card attempts show the amount requested.',
+        };
+        $data = compact('filter', 'payments', 'canViewOrderPayments', 'totals', 'filterLabel', 'description');
+        if ($format === null) return view('admin.invoice-payments', $data);
+
+        $isPdf = $format === 'pdf';
+        $print = view('admin.invoice-payments-print', $data + ['isPdf' => $isPdf]);
+        if (! $isPdf) return $print;
+
+        $pdf = new Dompdf(new Options([
+            'isRemoteEnabled' => false, 'isPhpEnabled' => false, 'defaultFont' => 'DejaVu Sans', 'defaultMediaType' => 'print',
+        ]));
+        $pdf->loadHtml($print->render());
+        $pdf->setPaper('A4', 'landscape');
+        $pdf->render();
+
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="invoice-payments-'.($filter ?: 'all').'.pdf"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function adminShow(InvoicePayment $invoicePayment)

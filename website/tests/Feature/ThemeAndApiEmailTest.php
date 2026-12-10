@@ -48,14 +48,14 @@ class ThemeAndApiEmailTest extends TestCase {
   $this->assertDatabaseHas('email_history',['status'=>'failed','mailer'=>'resend_api']);
   $this->put(route('admin.email.update'),array_replace($this->apiData(),['from_address'=>'bad']))->assertSessionMissing('_old_input.api_key');
  }
- public function test_api_registration_and_reset_use_existing_templates():void {
+ public function test_registration_works_without_activation_and_password_reset_still_sends_via_api():void {
   Http::preventStrayRequests();Http::fake(['api.resend.com/emails'=>Http::response(['id'=>'mail-456'],200)]);
   SmtpSetting::forceCreate($this->apiData()+['id'=>1,'tested_at'=>now(),'tested_revision'=>0]);
   $this->post(route('customer.register.store'),['name'=>'API Buyer','email'=>'buyer@example.test','phone'=>'123','account_type'=>'individual','password'=>'long-password-123','password_confirmation'=>'long-password-123'])->assertSessionHasNoErrors();
-  $u=User::where('email','buyer@example.test')->firstOrFail();$this->assertNull($u->email_verified_at);
-  $this->assertDatabaseHas('email_history',['type'=>'verification','mailer'=>'resend_api','status'=>'accepted']);
+  $u=User::where('email','buyer@example.test')->firstOrFail();$this->assertNotNull($u->email_verified_at);
+  Http::assertNothingSent();
   app(OutgoingEmail::class)->template('password_reset',$u->email,['reset_url'=>'https://example.test/reset','expires_minutes'=>60],$u);
-  Http::assertSentCount(2);
+  Http::assertSentCount(1);
  }
 
  public function test_product_detail_shows_code_without_sku():void {

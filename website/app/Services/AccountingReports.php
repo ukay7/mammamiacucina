@@ -23,7 +23,7 @@ class AccountingReports
         'payments' => ['from', 'to', 'customer', 'method', 'transaction', 'payment_status'], 'expenses' => ['from', 'to', 'supplier'],
         'inventory' => ['supplier', 'product', 'category'], 'cogs' => ['from', 'to', 'supplier'],
         'purchases' => ['from', 'to', 'supplier', 'product', 'category'], 'tax' => ['from', 'to', 'supplier'],
-        'documents' => ['from', 'to', 'customer', 'document_type', 'invoice_status', 'payment_status', 'method'],
+        'documents' => ['document_number', 'from', 'to', 'customer', 'document_type', 'invoice_status', 'payment_status', 'method'],
     ];
 
     public function __construct(private AccountingLedger $ledger, private ReceivableAging $aging, private BusinessReports $business) {}

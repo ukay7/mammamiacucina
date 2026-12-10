@@ -12,6 +12,14 @@ use Illuminate\Support\Str;
 
 class CustomerEmails
 {
+    public function sendAccountInvitation(User $user): void
+    {
+        app(OutgoingEmail::class)->template('customer_account_invitation', $user->email, [
+            'account_url' => route('customer.login'),
+            'password_url' => route('customer.password.forgot'),
+        ], $user);
+    }
+
     public function queue(string $key, string $type, string $recipient, array $values, ?array $document = null, ?Customer $customer = null): void
     {
         $orderId = null;
