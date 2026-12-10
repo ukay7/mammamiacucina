@@ -172,6 +172,24 @@ class CustomerReceiptTest extends TestCase
         $this->assertSame(20000, $older->fresh()->balance_cents);
         $this->assertSame(0, app(CustomerReceipts::class)->account($customer, targetOrderId: $order->id)['maximum_cents']);
         $this->get($paymentsUrl)->assertOk()->assertSee($receipt->number)->assertSeeText('Print receipt');
+
+        $assertInvoicePayments = function (array $expected) use ($order, $invoice, $receipt, $paymentsUrl): void {
+            foreach ([[], ['status' => 'paid']] as $filter) {
+                $history = $this->get(route('admin.invoice-payments.index', $filter))->assertOk()
+                    ->assertSeeText($invoice->label)->assertSeeText($receipt->number)->assertSee($paymentsUrl, false);
+                $payments = $history->viewData('payments')->getCollection();
+                $this->assertCount(count($expected), $payments);
+                $this->assertSame($expected, $payments->pluck('amount_cents', 'method')->map(fn ($cents) => (int) $cents)->sortKeys()->all());
+                foreach ($payments as $payment) {
+                    $this->assertSame('receipt-line', $payment->source_type);
+                    $this->assertSame($order->id, (int) $payment->order_id);
+                    $this->assertSame([$invoice->label], $payment->invoices);
+                    $this->assertSame($receipt->number, $payment->receipt_number);
+                }
+            }
+        };
+        $assertInvoicePayments(['cash' => 4500, 'etransfer' => 3000]);
+
         $this->postJson(route('admin.orders.settlement', $order), [
             'revision' => $order->fresh()->revision, 'direction' => 'collect', 'method' => 'cash',
             'amount' => '25', 'note' => 'Attempt to pay the reserved balance', 'received' => '1',
@@ -189,6 +207,7 @@ class CustomerReceiptTest extends TestCase
         $this->assertSame(20000, $older->fresh()->balance_cents);
         $this->assertSame([$order->id], $cheque->allocations()->pluck('order_id')->all());
         $this->get($documentUrl)->assertOk()->assertSeeTextInOrder(['Cheque', '25.00', 'Cleared']);
+        $assertInvoicePayments(['cash' => 4500, 'cheque' => 2500, 'etransfer' => 3000]);
     }
 
     public function test_clearance_reallocates_to_current_balances_and_bounce_reverses_only_that_cheque(): void

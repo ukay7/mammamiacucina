@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\InvoicePayment;
 use App\Services\HelcimGateway;
+use App\Services\InvoicePaymentHistory;
 use App\Services\InvoicePayments;
 use App\Services\ReceivableAging;
 use App\Support\BusinessTime;
@@ -87,13 +88,15 @@ class InvoicePaymentController extends Controller
         return $this->refresh($invoicePayment, $payments);
     }
 
-    public function adminIndex(Request $request)
+    public function adminIndex(Request $request, InvoicePaymentHistory $history)
     {
         $filter = $request->validate(['status' => ['nullable', Rule::in(array_keys(InvoicePayment::STATUSES))]])['status'] ?? '';
-        $payments = InvoicePayment::with('customer:id,name,business_name')->when($filter, fn ($q) => $q->where('status', $filter))
-            ->latest('id')->paginate(25)->withQueryString();
+        $user = $request->user();
+        $canViewOrderPayments = ! $user->isWarehouseOnly()
+            && ($user->hasAdminPermission('orders.view') || $user->hasAdminPermission('orders.manage'));
+        $payments = $history->paginate($filter, $canViewOrderPayments);
 
-        return view('admin.invoice-payments', compact('filter', 'payments'));
+        return view('admin.invoice-payments', compact('filter', 'payments', 'canViewOrderPayments'));
     }
 
     public function adminShow(InvoicePayment $invoicePayment)

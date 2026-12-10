@@ -7,6 +7,7 @@ use App\Models\EmailHistory;
 use App\Models\GatewaySetting;
 use App\Models\InvoicePayment;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\SupportTicket;
@@ -209,6 +210,44 @@ class CustomerPortalTest extends TestCase
         $this->actingAs($this->customer())->get(route('customer.profile'))->assertOk()->assertDontSee('Please confirm the new city.');
     }
 
+    public function test_admin_invoice_payments_lists_legacy_and_online_collections(): void
+    {
+        $buyer = $this->customer();
+        $legacy = $this->invoice($buyer, 12500, 'LEGACY-CASH');
+        $legacy->order->updateQuietly(['payment_method' => 'cash', 'payment_status' => 'paid']);
+        $partial = $this->invoice($buyer, 4000, 'PARTIAL-PAYMENT-LIST');
+        $partial->order->settlements()->create(['amount_cents' => 2000, 'method' => 'etransfer', 'received_on' => '2026-12-10',
+            'entry_kind' => 'payment', 'note' => 'Dated collection']);
+        $unpaid = $this->invoice($buyer, 15000, 'UNPAID-PAYMENT-LIST');
+        $deleted = $this->invoice($buyer, 16000, 'DELETED-PAYMENT-LIST');
+        $deleted->order->updateQuietly(['payment_method' => 'cash', 'payment_status' => 'paid']);
+        $deleted->order->deleteQuietly();
+        $online = $this->order($buyer, 17500, 'WEB-PAID', 'warehouse_pending');
+        $sandbox = $this->order($buyer, 25000, 'TEST-WEB-PAYMENT', 'warehouse_pending');
+        foreach (['live' => $online, 'sandbox' => $sandbox] as $mode => $order) {
+            Payment::create(['order_id' => $order->id, 'reference' => (string) Str::uuid(), 'provider' => 'helcim',
+                'mode' => $mode, 'status' => 'paid', 'amount_cents' => $order->subtotal_cents, 'transaction_id' => 'gw-'.$mode,
+                'currency' => 'CAD', 'paid_at' => '2026-12-10 02:30:00', 'expires_at' => '2026-12-10 03:00:00']);
+        }
+
+        $url = route('admin.invoice-payments.index');
+        $this->actingAs($buyer)->get($url)->assertRedirect(route('customer.orders'));
+        $this->actingAs($this->admin())->get($url)->assertOk()
+            ->assertSee($legacy->label)->assertSee('CAD $125.00')->assertSee('Cash')
+            ->assertSee($partial->label)->assertSee('CAD $20.00')
+            ->assertSee($online->number)->assertSee('CAD $175.00')->assertSee('gw-live')->assertSee('Helcim')
+            ->assertSee(route('admin.orders.payments', $legacy->order_id))
+            ->assertDontSee($unpaid->label)->assertDontSee($deleted->label)->assertDontSee($sandbox->number);
+        $paid = $this->get($url.'?status=paid')->assertOk()->viewData('payments');
+        $this->assertSame(['settlement', 'gateway', 'manual-original'], $paid->getCollection()->pluck('source_type')->all());
+        $this->get($url.'?status=pending')->assertOk()->assertSee('No invoice payments match this filter.');
+        $role = Role::create(['name' => 'Invoice checkout reviewer', 'permissions' => ['payments.manage']]);
+        $reviewer = User::factory()->create(['role_id' => $role->id, 'is_active' => true]);
+        $this->actingAs($reviewer)->get($url)->assertOk()->assertDontSee($legacy->label)->assertDontSee($online->number);
+        $this->assertDatabaseCount('invoice_payments', 0);
+        $this->assertDatabaseCount('order_settlements', 1);
+    }
+
     public function test_selected_invoices_consolidate_in_one_verified_helcim_receipt_and_webhook_is_idempotent(): void
     {
         $buyer = $this->customer();
@@ -266,6 +305,13 @@ class CustomerPortalTest extends TestCase
             ->assertSee($first->label)->assertSee($second->label)->assertSee('Card (Helcim)')->assertDontSee($untouched->label);
         $this->get(route('admin.customers.documents.file', $document + ['download' => 1]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertSame(['selected', 'ready', 'paid'], $payment->events()->pluck('action')->all());
+
+        $history = $this->get(route('admin.invoice-payments.index', ['status' => 'paid']))->assertOk()
+            ->assertSee('78910')->assertSee($payment->fresh()->receipt->number)
+            ->assertSee($first->label)->assertSee($second->label)->assertSee(route('admin.invoice-payments.show', $payment->reference));
+        $rows = $history->viewData('payments');
+        $this->assertSame(1, $rows->total());
+        $this->assertSame(25000, (int) $rows->items()[0]->amount_cents);
     }
 
     public function test_mismatched_gateway_amount_is_recorded_for_review_without_a_paid_receipt(): void
@@ -293,6 +339,10 @@ class CustomerPortalTest extends TestCase
         $this->get(route('admin.invoice-payments.show', $payment->reference))->assertRedirect(route('customer.orders'));
         $this->actingAs($this->admin())->get(route('admin.invoice-payments.show', $payment->reference))->assertOk()
             ->assertSee('Transaction log')->assertSee('whose currency or amount differs');
+        $this->get(route('admin.invoice-payments.index', ['status' => 'needs_review']))->assertOk()
+            ->assertSee($invoice->label)->assertSee(route('admin.invoice-payments.show', $payment->reference));
+        $this->get(route('admin.invoice-payments.index', ['status' => 'paid']))->assertOk()
+            ->assertSee('No invoice payments match this filter.');
         $refund = array_replace($row, ['transactionId' => '78912', 'type' => 'refund']);
         $this->post(route('admin.invoice-payments.check', $payment->reference))->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('refunded', $payment->fresh()->status);
