@@ -33,6 +33,30 @@ class MatrixSaleTest extends TestCase {
   $this->get(route('admin.pos.receipt',$order))->assertOk()->assertSee('M2N')->assertSee('135.00')->assertDontSee('fuel surcharge');
   $this->postJson(route('admin.pos.store'),$customer+['quote'=>$quote['quote']])->assertOk();$this->assertDatabaseCount('orders',1);
  }
+ public function test_manual_charge_keeps_the_selected_route_and_reaches_the_invoice():void {
+  [,,$payload,$customer]=$this->setupSale();
+  $payload['delivery_override_cents']=2500;
+  $quote=$this->postJson(route('admin.pos.quote'),$payload)->assertOk()
+      ->assertJsonPath('suggested_delivery_cents',7933)->assertJsonPath('delivery',2500)
+      ->assertJsonPath('delivery_tax',325)->assertJsonPath('product_tax',50)->assertJsonPath('total',3875)->json();
+  $customer['quote']=$quote['quote'];
+  $this->postJson(route('admin.pos.store'),array_replace($customer,['delivery_service'=>'direct']))->assertUnprocessable();
+  DB::table('delivery_rates')->where(['service_code'=>'bullet','from_zone'=>8,'to_zone'=>3])->increment('amount_cents',100);
+  $this->postJson(route('admin.pos.store'),$customer)->assertUnprocessable();
+  $this->assertDatabaseCount('orders',0);
+  $customer['quote']=$this->postJson(route('admin.pos.quote'),$payload)->assertOk()->assertJsonPath('delivery',2500)->json('quote');
+  $this->postJson(route('admin.pos.store'),$customer+['delivery_override_cents'=>0])->assertOk()->assertJsonPath('total',3875);
+  $order=Order::firstOrFail();
+  $this->assertDatabaseHas('orders',['id'=>$order->id,'delivery_service'=>'bullet','delivery_rate_cents'=>2500,
+      'delivery_cents'=>2500,'delivery_tax_cents'=>325,'tax_cents'=>375]);
+  $order->updateQuietly(['status'=>'ready_to_dispatch']);
+  $invoice=app(\App\Services\CustomerInvoicing::class)->issue($order);
+  $this->assertSame(2500,$invoice->snapshot['order']['delivery_rate_cents']);
+  $totals=app(\App\Services\DocumentTheme::class)->invoice($invoice)['totals'];
+  $this->assertSame('$25.00',$totals['Delivery']);
+  $this->assertSame('$3.25',$totals['Delivery tax (13%)']);
+  $this->assertSame('$38.75',$totals['Total CAD']);
+ }
  public function test_pos_rejects_changed_postal_service_price_origin_and_unavailable_route():void {
   [$u,$p,$q,$customer]=$this->setupSale();$quote=$this->postJson(route('admin.pos.quote'),$q)->assertOk()->json();
   foreach([['postal_code'=>'M2N'],['delivery_service'=>'direct'],['country'=>'USA']] as $change)$this->postJson(route('admin.pos.store'),array_replace($customer+['quote'=>$quote['quote']],$change))->assertUnprocessable();

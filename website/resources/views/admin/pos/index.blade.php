@@ -72,7 +72,12 @@
 </dialog>
 <dialog id="pos-checkout" aria-labelledby="checkout-heading">
 <form id="complete-sale"><header class="pos-panel-heading"><div><span class="pos-eyebrow">FINAL CHECK</span><h2 id="checkout-heading">Review & place order</h2></div><button type="button" id="close-checkout" class="pos-link">Close ×</button></header>
-<div class="pos-checkout-body"><div id="quote-lines"></div><div class="pos-totals" id="quote-totals"></div>
+<div class="pos-checkout-body"><div id="quote-lines"></div><div class="pos-totals" id="quote-totals">
+    <div id="pos-delivery-charge-row" hidden>
+        <label for="pos-delivery-charge">Delivery charge (CAD, before tax)</label>
+        <input id="pos-delivery-charge" class="form-control" type="number" inputmode="decimal" min="0" max="9999999.99" step="0.01" required disabled>
+    </div>
+</div>
 <p id="customer-help" class="pos-help"></p><input type="hidden" name="customer_id"><input type="hidden" name="first_name"><input type="hidden" name="last_name"><input type="hidden" name="email"><div class="pos-customer-grid pos-checkout-contact">
     <label>Customer phone<input class="form-control" name="phone" maxlength="40" type="tel"></label>
     <label>Order source

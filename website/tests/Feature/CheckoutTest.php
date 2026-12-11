@@ -88,6 +88,7 @@ class CheckoutTest extends TestCase
         $this->get('/checkout')->assertOk()->assertSeeTextInOrder(['$135.00', 'Product tax (10.00%)', '$2.14', 'Delivery tax (13.00%)', '$17.55', 'Delivery incl. tax', '$152.55', '$176.09'])->assertDontSeeText('Fuel surcharge');
         $d['checkout_token'] = session('checkout_token');
         $d['delivery_cents'] = 0;
+        $d['delivery_override_cents'] = 0;
         $d['tax_cents'] = 0;
         $this->post('/checkout', $d)->assertRedirect('/order-success');
         $order = Order::firstOrFail();

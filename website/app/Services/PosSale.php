@@ -9,6 +9,8 @@ use Illuminate\Validation\ValidationException;
 
 class PosSale
 {
+    public const DELIVERY_OVERRIDE_RULE = 'prohibited_unless:fulfillment,delivery|nullable|numeric|integer|min:0|max:999999999';
+
     public static function adjustmentRules(): array
     {
         return [
@@ -83,18 +85,24 @@ class PosSale
             app(DeliveryQuote::class)->options($settings->warehouse_postal_code??'',$destination['postal_code']??'',$destination['country']??'',$settings);
             $route=app(DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$destination['postal_code']??'',$destination['delivery_service']??'',$settings);
         }
-        $delivery = $fulfillment === 'delivery' ? ($route['delivery_cents'] ?? $settings->deliveryWithFuel($settings->delivery_cents)) : 0;
+        $suggestedDelivery = $fulfillment === 'delivery' ? ($route['delivery_cents'] ?? $settings->deliveryWithFuel($settings->delivery_cents)) : 0;
+        $delivery = $fulfillment === 'delivery' && isset($destination['delivery_override_cents'])
+            ? (int) $destination['delivery_override_cents'] : $suggestedDelivery;
         $discount=app(CustomerTerms::class)->orderDiscount($profile,$subtotal);
         $subtotal-=$discount;
         $productTax = $settings->taxFor($subtotal);
         $deliveryTax = $settings->deliveryTaxFor($delivery);
         $tax = $productTax + $deliveryTax;
+        $total = $subtotal + $delivery + $tax;
+        if (isset($destination['delivery_override_cents']) && $total > 999999999) {
+            $this->fail('This sale exceeds the supported total.');
+        }
         $data = ['token' => (string) Str::uuid(), 'user_id' => $userId, 'expires' => now()->addMinutes(30)->timestamp,
             'commercial_revision'=>$profile->commercial_revision,'customer_id'=>$profile->id,'pricing_type'=>$profile->user->account_type,'matrix'=>(bool)$settings->matrix_delivery_enabled,'delivery_route'=>$route,'items' => $this->snapshot($lines), 'fulfillment' => $fulfillment, 'delivery' => $delivery, 'rate' => $settings->tax_basis_points,
-            'delivery_tax_rate' => $delivery > 0 ? $settings->delivery_tax_basis_points : null];
+            'suggested_delivery_cents' => $suggestedDelivery, 'delivery_tax_rate' => $delivery > 0 ? $settings->delivery_tax_basis_points : null];
         if ($addressSnapshot) $data['delivery_address'] = $addressSnapshot + ['type'=>$destination['delivery_address_type']];
-        return ['credit_order_warning'=>app(CustomerTerms::class)->warning($profile,$subtotal+$delivery+$tax),'allowed_methods'=>app(CustomerTerms::class)->allowed($profile,'pos'),'credit_warning'=>app(CustomerTerms::class)->warning($profile),'order_discount_cents'=>$discount,'order_discount_bps'=>$profile->order_discount_bps,'delivery_route'=>$route,'quote' => Crypt::encryptString(json_encode($data)), 'subtotal' => $subtotal, 'delivery' => $delivery,
-            'tax' => $tax, 'total' => $subtotal + $delivery + $tax, 'tax_percent' => $settings->tax_basis_points / 100,
+        return ['credit_order_warning'=>app(CustomerTerms::class)->warning($profile,$total),'allowed_methods'=>app(CustomerTerms::class)->allowed($profile,'pos'),'credit_warning'=>app(CustomerTerms::class)->warning($profile),'order_discount_cents'=>$discount,'order_discount_bps'=>$profile->order_discount_bps,'delivery_route'=>$route,'quote' => Crypt::encryptString(json_encode($data)), 'subtotal' => $subtotal, 'delivery' => $delivery,
+            'suggested_delivery_cents' => $suggestedDelivery, 'tax' => $tax, 'total' => $total, 'tax_percent' => $settings->tax_basis_points / 100,
             'product_tax' => $productTax, 'delivery_tax' => $deliveryTax, 'delivery_tax_percent' => $settings->delivery_tax_basis_points / 100,
             'items' => array_map(fn ($line) => ['id'=>$line['product']->id,'name' => $line['product']->premium_marketing_name, 'quantity' => $line['quantity'],
                 'subtitle' => $line['product']->italian_subtitle, 'source_name' => $line['product']->original_description,
@@ -158,10 +166,15 @@ class PosSale
                     $customer['postal_code']=$route['delivery_to_postal'];
                 }
             }
-            $delivery = $quote['fulfillment'] === 'delivery' ? ($route['delivery_cents'] ?? $settings->deliveryWithFuel($settings->delivery_cents)) : 0;
+            $suggestedDelivery = $quote['fulfillment'] === 'delivery' ? ($route['delivery_cents'] ?? $settings->deliveryWithFuel($settings->delivery_cents)) : 0;
+            $delivery = $quote['delivery'];
             $deliveryTaxRate = $delivery > 0 ? $settings->delivery_tax_basis_points : null;
-            if ($quote['rate'] !== $settings->tax_basis_points || $quote['delivery'] !== $delivery || ($quote['delivery_tax_rate'] ?? null) !== $deliveryTaxRate) {
+            if ($quote['rate'] !== $settings->tax_basis_points || ($quote['suggested_delivery_cents'] ?? $delivery) !== $suggestedDelivery || ($quote['delivery_tax_rate'] ?? null) !== $deliveryTaxRate) {
                 $this->fail('Delivery or tax changed. Review the sale again before collecting payment.');
+            }
+            if ($route) {
+                $route['delivery_rate_cents'] = $delivery;
+                $route['delivery_cents'] = $delivery;
             }
             $parts = explode(' ', trim($profile->name), 2);
             $customer['first_name']=$parts[0];$customer['last_name']=$parts[1] ?? '';
@@ -226,6 +239,10 @@ class PosSale
             }
             $order->events()->create(['user_id' => $userId, 'description' => 'Quick Sale created Â· '.($pickup ? 'Pick up' : 'Delivery').' Â· '.$customer['payment_method'].' '.$customer['payment_status'], 'created_at' => now()]);
             $adjustedCount = count(array_filter($lines, fn ($line) => $line['adjustment'] !== []));
+            if ($delivery !== $suggestedDelivery) {
+                $order->events()->create(['user_id' => $userId, 'created_at' => now(),
+                    'description' => sprintf('Delivery charge adjusted from CAD %s to CAD %s before tax.', number_format($suggestedDelivery / 100, 2), number_format($delivery / 100, 2))]);
+            }
             if ($adjustedCount > 0) {
                 $order->events()->create(['user_id' => $userId, 'description' => 'Manual pricing applied in Quick Sale to '.$adjustedCount.' item line(s).', 'created_at' => now()]);
             }

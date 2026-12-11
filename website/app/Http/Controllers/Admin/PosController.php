@@ -147,7 +147,7 @@ class PosController extends Controller
     {
         $data = $request->validate(['customer_id'=>'required|integer','items' => 'required|array|min:1|max:100', 'items.*.id' => 'required|integer|distinct',
             'items.*.quantity' => 'required|integer|min:1|max:9999', 'fulfillment' => 'required|in:pickup,delivery','postal_code'=>'nullable|string|max:30','country'=>'nullable|string|max:100','delivery_service'=>'nullable|string|max:20'] + PosSale::adjustmentRules());
-        $data += $request->validate(['delivery_address_type'=>'sometimes|required|in:company,alternate',
+        $data += $request->validate(['delivery_override_cents' => PosSale::DELIVERY_OVERRIDE_RULE, 'delivery_address_type'=>'sometimes|required|in:company,alternate',
             'address'=>'nullable|string|max:255','city'=>'nullable|string|max:100','province'=>'nullable|string|max:100']);
         return response()->json($service->quote($data['items'], $data['fulfillment'], $request->user()->id,$data));
     }

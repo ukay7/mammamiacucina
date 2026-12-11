@@ -10,13 +10,15 @@
         return business ? business+' · ' : '';
     };
     const checkout = $('#pos-checkout'), success = $('#pos-success'), form = $('#complete-sale');
+    const deliveryCharge = $('#pos-delivery-charge'), deliveryChargeRow = $('#pos-delivery-charge-row');
+    let deliveryOverrideCents = null, suggestedDeliveryCents = null, deliveryChargeTimer;
     const customerForm=$('#pos-customer-form');
     const addressPicker=form.querySelector('[data-delivery-address]').deliveryAddressPicker;
     const schedulePicker=form.querySelector('[data-delivery-schedule]').deliverySchedulePicker;
     let customerId=null, customerVersion=0, customerReady=false, orderDiscountBps=0, frozenReceipt=null, cashPaymentStatus='paid';
     let quote = null, submitting = false, reviewing = false, pendingScans = 0, frozenPayload = null;
     let drafts=null, products=null, draftBusy=false, confirmingCustomer=false;
-    let quoteSerial=0, deliverySerial=0, deliveryTimer, deliveryOptionsDirty=false;
+    let quoteSerial=0, activeReviewSerial=0, deliverySerial=0, deliveryTimer, deliveryOptionsDirty=false;
     const matrixDelivery=()=>app.dataset.matrix==='1' && $('#fulfillment').value==='delivery';
     let cameraControls, cameraGeneration = 0, lastCode = '', lastSeen = 0;
     const make = (tag, text, className) => {
@@ -212,6 +214,7 @@
     $('#pos-customer-fallback').hidden=true;customerPicker.hidden=false;syncCustomerPicker();
     $('#pos-customer').addEventListener('change',()=>{
         syncCustomerPicker();
+        resetDeliveryCharge();
         customerVersion++;stopCamera();customerGate(false);quote=null;products?.reset();
         const isNew=$('#pos-customer').value==='new';$('#pos-new-customer').hidden=!isNew;
         $('#pos-new-customer').querySelectorAll('input,select,textarea').forEach(el=>el.disabled=!isNew);
@@ -418,8 +421,8 @@
         feedback('Added '+product.name+' · quantity '+quantity);
         return true;
     }
-    $('#clear-sale').onclick=()=>{if(canEdit() && cart.size && confirm('Clear all items from this unfinished sale?')){cart.clear();quote=null;renderCart();}};
-    $('#fulfillment').onchange=()=>{quote=null;};
+    $('#clear-sale').onclick=()=>{if(canEdit() && cart.size && confirm('Clear all items from this unfinished sale?')){cart.clear();quote=null;resetDeliveryCharge();renderCart();}};
+    $('#fulfillment').onchange=()=>{quote=null;resetDeliveryCharge();};
     function stopCamera(){
         cameraGeneration++;cameraControls?.stop();cameraControls=null;
         const video=$('#pos-video');
@@ -448,14 +451,25 @@
             if(generation===cameraGeneration){stopCamera();feedback('Camera could not start. Allow camera access, or use the scanner/search field.',true);}
         }
     };
-    function fillQuote(data) {
+    function resetDeliveryCharge() {
+        clearTimeout(deliveryChargeTimer);
+        deliveryOverrideCents = suggestedDeliveryCents = null;
+        deliveryCharge.value = '';
+    }
+    function clearTotalRows() {
+        for (const row of [...$('#quote-totals').children]) {
+            if (row !== deliveryChargeRow) row.remove();
+        }
+    }
+    function fillQuote(data, editingCharge = false) {
         quote=data.quote;
         const current=form.elements.payment_method.value;form.elements.payment_method.replaceChildren();
         const labels={cash:'Cash',etransfer:'E-transfer',cheque:'Cheque',credit:'Customer Credit'};
         (data.allowed_methods||[]).forEach(m=>form.elements.payment_method.add(new Option(labels[m]||m,m)));
         if((data.allowed_methods||[]).includes(current))form.elements.payment_method.value=current;
         $('#pos-credit-warning').dataset.projected=data.credit_order_warning||'';$('#pos-credit-warning').dataset.current=data.credit_warning||'';configurePayment();
-        if(data.delivery_route?.delivery_service_name && form.elements.delivery_service.selectedOptions[0])form.elements.delivery_service.selectedOptions[0].textContent=data.delivery_route.delivery_service_name+(form.elements.delivery_service.selectedOptions[0].dataset.description?' ('+form.elements.delivery_service.selectedOptions[0].dataset.description+')':'')+' — '+money(data.delivery);
+        suggestedDeliveryCents = data.suggested_delivery_cents ?? data.delivery;
+        if(data.delivery_route?.delivery_service_name && form.elements.delivery_service.selectedOptions[0])form.elements.delivery_service.selectedOptions[0].textContent=data.delivery_route.delivery_service_name+(form.elements.delivery_service.selectedOptions[0].dataset.description?' ('+form.elements.delivery_service.selectedOptions[0].dataset.description+')':'')+' — '+money(suggestedDeliveryCents);
         const lines=$('#quote-lines');lines.replaceChildren();
         data.items.forEach(line=>{
             const row=make('div',undefined,'pos-quote-line'), amount=make('strong'), description=make('span',line.name+' × '+line.quantity);
@@ -472,20 +486,26 @@
             row.append(description,amount);
             lines.append(row);
         });
-        const totals=$('#quote-totals');totals.replaceChildren();
+        const totals=$('#quote-totals');clearTotalRows();
         const discount=data.order_discount_cents||0;
-        const rows=discount?[
-            ['Product subtotal before overall discount',data.subtotal+discount],['Additional order discount',-discount],['Discounted subtotal',data.subtotal]
-        ]:[['Product subtotal',data.subtotal]];
-        const service=data.delivery_route?.delivery_service_name;
-        rows.push([$('#fulfillment').value==='pickup'?'Pick up':service?'Delivery fee · '+service:'Delivery fee',data.delivery]);
-        if(data.delivery>0){
-            rows.push(['Delivery tax ('+MMCNumber.decimal(data.delivery_tax_percent)+'%)',data.delivery_tax],['Delivery incl. tax',data.delivery+data.delivery_tax]);
+        function totalRow(label, value, before = null) {
+            const row=make('div');row.append(make('span',label),make('span',money(value)));totals.insertBefore(row,before);
         }
-        rows.push(['Product tax ('+MMCNumber.decimal(data.tax_percent)+'%)',data.product_tax],['Total (CAD)',data.total]);
-        rows.forEach(([label,value])=>{
-            const row=make('div');row.append(make('span',label),make('span',money(value)));totals.append(row);
-        });
+        if (discount) {
+            totalRow('Product subtotal before overall discount', data.subtotal+discount, deliveryChargeRow);
+            totalRow('Additional order discount', -discount, deliveryChargeRow);
+        }
+        totalRow(discount?'Discounted subtotal':'Product subtotal',data.subtotal,deliveryChargeRow);
+        const pickup=$('#fulfillment').value==='pickup';
+        deliveryChargeRow.hidden=deliveryCharge.disabled=pickup;
+        if (pickup) totalRow('Pick up',data.delivery);
+        else if (!editingCharge || document.activeElement!==deliveryCharge) deliveryCharge.value=(data.delivery/100).toFixed(2);
+        if(data.delivery>0){
+            totalRow('Delivery tax ('+MMCNumber.decimal(data.delivery_tax_percent)+'%)',data.delivery_tax);
+            totalRow('Delivery incl. tax',data.delivery+data.delivery_tax);
+        }
+        totalRow('Product tax ('+MMCNumber.decimal(data.tax_percent)+'%)',data.product_tax);
+        totalRow('Total (CAD)',data.total);
         $('#complete-button').textContent='Place order · '+money(data.total);
         $('#complete-button').disabled=false;
         $('#checkout-error').hidden=true;$('#refresh-quote').hidden=true;
@@ -512,7 +532,22 @@
         $('#pos-delivery-choice').hidden=!matrixDelivery();
         form.elements.delivery_service.disabled=!matrixDelivery();form.elements.delivery_service.required=matrixDelivery();
     }
-    function clearQuote(){quote=null;$('#quote-lines').replaceChildren();cart.forEach(line=>{const row=make('div',undefined,'pos-quote-line'),description=make('span',line.name+' × '+line.quantity);appendAlternateNames(description,line);row.append(description,make('strong',money(saleUnitPrice(line)*line.quantity)));$('#quote-lines').append(row);});$('#complete-button').disabled=true;$('#complete-button').textContent='Complete sale';$('#quote-totals').textContent=matrixDelivery()?'Select a delivery service to calculate the total.':'Updating order total…';}
+    function clearQuote(){
+        quote=null;
+        const lines=$('#quote-lines');
+        lines.replaceChildren();
+        cart.forEach(line=>{
+            const row=make('div',undefined,'pos-quote-line'), description=make('span',line.name+' × '+line.quantity);
+            appendAlternateNames(description,line);
+            row.append(description,make('strong',money(saleUnitPrice(line)*line.quantity)));
+            lines.append(row);
+        });
+        $('#complete-button').disabled=true;
+        $('#complete-button').textContent='Complete sale';
+        clearTotalRows();
+        deliveryChargeRow.hidden=deliveryCharge.disabled=true;
+        $('#quote-totals').append(make('p',matrixDelivery()?'Select a delivery service to calculate the total.':'Updating order total…'));
+    }
     async function refreshDelivery(){
         if(draftBusy||!matrixDelivery()||frozenPayload||submitting)return;
         const serial=++deliverySerial;quoteSerial++;clearQuote();
@@ -532,36 +567,62 @@
             if(select.value)review();
         }catch(error){if(serial!==deliverySerial)return;message.textContent='';$('#checkout-error').textContent=error.message;$('#checkout-error').hidden=false;}
     }
-    async function review(){
+    async function review(editingCharge = false){
         if(draftBusy || !customerReady || submitting || frozenPayload || !cart.size || pendingScans)return;
         stopCamera();if(!checkout.open)schedulePicker.refreshDefault();configureDelivery();if(!checkout.open)checkout.showModal();
-        const serial=++quoteSerial;clearQuote();
+        const serial=++quoteSerial;
+        if(!editingCharge)clearQuote();
         if(matrixDelivery() && (deliveryOptionsDirty || !form.elements.postal_code.value || !form.elements.delivery_service.value)){refreshDelivery();return;}
-        reviewing=true;renderCart();$('#review-sale').textContent='Checking prices & stock…';
+        activeReviewSerial=serial;reviewing=true;renderCart();$('#review-sale').textContent='Checking prices & stock…';
         try{
             const destination=Object.fromEntries(['address','city','province','postal_code','country','delivery_address_type','delivery_service'].map(key=>[key,form.elements[key].value]));
+            if ($('#fulfillment').value==='delivery' && deliveryOverrideCents!==null) destination.delivery_override_cents=deliveryOverrideCents;
             const data=await request(app.dataset.quote,{customer_id:customerId,items:items(),fulfillment:$('#fulfillment').value,...destination});
             if(serial!==quoteSerial)return;
-            fillQuote(data);
-            if(data.delivery_route?.delivery_service_name)$('#pos-delivery-description').textContent=data.delivery_route.delivery_from_postal+' (Zone '+data.delivery_route.delivery_from_zone+') → '+data.delivery_route.delivery_to_postal+' (Zone '+data.delivery_route.delivery_to_zone+') · '+data.delivery_route.delivery_service_name+' · '+money(data.delivery);
+            fillQuote(data,editingCharge);
+            if(data.delivery_route?.delivery_service_name)$('#pos-delivery-description').textContent=data.delivery_route.delivery_from_postal+' (Zone '+data.delivery_route.delivery_from_zone+') → '+data.delivery_route.delivery_to_postal+' (Zone '+data.delivery_route.delivery_to_zone+') · '+data.delivery_route.delivery_service_name;
         }catch(error){if(serial===quoteSerial){$('#checkout-error').textContent=error.message;$('#checkout-error').hidden=false;$('#refresh-quote').hidden=false;}}
-        finally{reviewing=false;renderCart();$('#review-sale').textContent='Review & Checkout →';}
+        finally{
+            if(activeReviewSerial===serial){reviewing=false;renderCart();$('#review-sale').textContent='Review & Checkout →';}
+        }
     }
     form.addEventListener('delivery-address-change',event=>{
         if(draftBusy||frozenPayload||submitting||$('#fulfillment').value!=='delivery')return;
         quoteSerial++;deliverySerial++;clearQuote();clearTimeout(deliveryTimer);
         const rateChange=!event.detail.field||['postal_code','country'].includes(event.detail.field);
+        if(rateChange)resetDeliveryCharge();
+        else clearTimeout(deliveryChargeTimer);
         deliveryOptionsDirty=deliveryOptionsDirty||rateChange;
         if(matrixDelivery()&&deliveryOptionsDirty)form.elements.delivery_service.disabled=true;
         deliveryTimer=setTimeout(matrixDelivery()&&deliveryOptionsDirty?refreshDelivery:review,350);
     });
-    form.elements.delivery_service.addEventListener('change',review);
-    $('#review-sale').onclick=review;
-    $('#refresh-quote').onclick=review;
+    deliveryCharge.addEventListener('input',()=>{
+        clearTimeout(deliveryChargeTimer);
+        quoteSerial++;quote=null;
+        $('#complete-button').disabled=true;
+        const valid=deliveryCharge.validity.valid;
+        $('#complete-button').textContent=valid?'Updating order total…':'Complete sale';
+        $('#checkout-error').textContent=valid?'':'Enter a delivery charge between $0.00 and $9,999,999.99 with up to two decimal places.';
+        $('#checkout-error').hidden=valid;
+        $('#refresh-quote').hidden=true;
+        const cents=valid?Math.round(deliveryCharge.valueAsNumber*100):null;
+        deliveryOverrideCents=cents===suggestedDeliveryCents?null:cents;
+        if(valid)deliveryChargeTimer=setTimeout(()=>{if(checkout.open)review(true);},250);
+        drafts?.refreshButtons();
+    });
+    form.elements.delivery_service.addEventListener('change',()=>{resetDeliveryCharge();review();});
+    $('#review-sale').onclick=()=>review();
+    $('#refresh-quote').onclick=()=>review();
     $('#close-checkout').onclick=()=>{if(!submitting&&!frozenPayload)checkout.close();};
     checkout.addEventListener('cancel',event=>{if(draftBusy||submitting||frozenPayload)event.preventDefault();});
+    checkout.addEventListener('close',()=>{
+        if(checkout.open)return;
+        clearTimeout(deliveryChargeTimer);clearTimeout(deliveryTimer);
+        quoteSerial++;deliverySerial++;
+    });
     function lockForm(lock){
         form.querySelectorAll('input,select,textarea').forEach(input=>input.disabled=lock || !!input.closest('[data-business-fields][hidden]') || (input.name==='delivery_service'&&!matrixDelivery()));
+        deliveryCharge.disabled=lock||deliveryChargeRow.hidden;
         addressPicker.setDelivery($('#fulfillment').value==='delivery',lock);
         schedulePicker.setDelivery($('#fulfillment').value==='delivery',lock);
         $('#close-checkout').disabled=lock;
@@ -581,7 +642,7 @@
                 try{await request(data.receipt_url,upload);uploadMessage='Receipt submitted — awaiting admin verification.';}
                 catch(error){uploadMessage='Order saved. Receipt was not uploaded: '+error.message+' Use View order to upload it.';}
             }
-            frozenReceipt=null;frozenPayload=null;cart.clear();quote=null;checkout.close();renderCart();
+            frozenReceipt=null;frozenPayload=null;cart.clear();quote=null;resetDeliveryCharge();checkout.close();renderCart();
             $('#success-number').textContent=data.number;$('#success-total').textContent=money(data.total);
             $('#success-heading').textContent=data.status==='Completed'?'Sale completed':'Order saved';
             $('#success-status').textContent=uploadMessage||data.status+' · '+data.payment_status_label;
@@ -600,6 +661,7 @@
     $('#new-sale').onclick=()=>{success.close();customerToggle.focus();};
     success.addEventListener('close',()=>{customerToggle.focus();drafts?.refreshButtons();});
     function resetDraftCart(){
+        resetDeliveryCharge();
         stopCamera();products?.reset();clearTimeout(deliveryTimer);quoteSerial++;deliverySerial++;customerVersion++;
         cart.clear();quote=null;customerId=null;cashPaymentStatus='paid';form.reset();customerForm.reset();
         $('#fulfillment').value='pickup';
@@ -609,7 +671,7 @@
         addressPicker.setCustomer({});addressPicker.setDelivery(false);schedulePicker.setDelivery(false);
         $('#pos-new-customer').hidden=true;$('#pos-new-customer').querySelectorAll('input,select,textarea').forEach(el=>el.disabled=true);
         $('#pos-customer-summary').textContent='Select a customer or create one to start.';$('#confirm-customer').textContent='Use selected customer';
-        $('#pos-results').replaceChildren();$('#quote-lines').replaceChildren();$('#quote-totals').replaceChildren();
+        $('#pos-results').replaceChildren();$('#quote-lines').replaceChildren();clearTotalRows();deliveryChargeRow.hidden=deliveryCharge.disabled=true;
         $('#checkout-error').hidden=true;$('#pos-feedback').hidden=true;
         syncCustomerPicker();closeCustomerPicker();customerGate(false);renderCart();checkout.close();
     }
@@ -618,7 +680,7 @@
         busy(value){pendingScans+=value?1:-1;renderCart();},openDetails:stopCamera
     });
     if(app.dataset.drafts)drafts=window.MmcPosDrafts(app,{
-        canSave:()=>customerReady&&!!customerId&&cart.size>0&&!confirmingCustomer&&!reviewing&&!submitting&&!frozenPayload&&!pendingScans&&!success.open,
+        canSave:()=>customerReady&&!!customerId&&cart.size>0&&!confirmingCustomer&&!reviewing&&!submitting&&!frozenPayload&&!pendingScans&&!success.open&&(!checkout.open||deliveryCharge.disabled||deliveryCharge.validity.valid),
         blocked:()=>confirmingCustomer||reviewing||submitting||!!frozenPayload||pendingScans>0||success.open,
         hasCart:()=>cart.size>0,
         setBusy(value){
@@ -626,7 +688,8 @@
             if(value){stopCamera();quoteSerial++;deliverySerial++;clearTimeout(deliveryTimer);}
         },
         capture:()=>({customer_id:customerId,items:items(),fulfillment:$('#fulfillment').value,stage:checkout.open?'checkout':'cart',...products.snapshot(),
-            checkout:Object.fromEntries(['phone','order_channel','notes','payment_method','payment_status','delivery_service'].map(key=>[key,form.elements[key].value])),
+            checkout:{...Object.fromEntries(['phone','order_channel','notes','payment_method','payment_status','delivery_service'].map(key=>[key,form.elements[key].value])),
+                ...(deliveryOverrideCents!==null?{delivery_override_cents:deliveryOverrideCents}:{})},
             address:addressPicker.snapshot(),schedule:schedulePicker.snapshot()}),
         receipt:()=>$('#pos-transfer-file').files[0]||null,
         reset:resetDraftCart,
@@ -647,6 +710,7 @@
             }else $('#pos-customer-summary').textContent='The saved customer is unavailable. Select a customer to continue.';
             state.items.forEach(line=>cart.set(line.id,{...line,stock:null}));
             $('#fulfillment').value=state.fulfillment;products.restore(state,profile);
+            if(state.fulfillment==='delivery')deliveryOverrideCents=state.checkout.delivery_override_cents??null;
             for(const key of ['phone','notes','payment_method','payment_status'])form.elements[key].value=state.checkout[key]||'';
             form.elements.order_channel.value=state.checkout.order_channel||'in_person';
             cashPaymentStatus=state.checkout.payment_method==='cash'?state.checkout.payment_status:'paid';

@@ -103,9 +103,11 @@ class PosDraftTest extends TestCase
         $payload = $this->payload();
         $payload['items'][0] += ['price_override_cents' => 1095, 'manual_discount_bps' => 850];
         $payload['checkout']['order_channel'] = 'email';
+        $payload['checkout']['delivery_override_cents'] = 0;
         $id = $this->postJson(route('admin.pos.drafts.save'), $this->input($payload))->assertOk()->json('id');
         $this->getJson(route('admin.pos.drafts.show', $id))->assertOk()
             ->assertJsonPath('payload.checkout.order_channel', 'email')
+            ->assertJsonPath('payload.checkout.delivery_override_cents', 0)
             ->assertJsonPath('payload.items.0.price_override_cents', 1095)
             ->assertJsonPath('payload.items.0.manual_discount_bps', 850)
             ->assertJsonPath('payload.items.0.unit_cents', 1500);

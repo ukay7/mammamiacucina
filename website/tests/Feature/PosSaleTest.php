@@ -116,6 +116,39 @@ class PosSaleTest extends TestCase
         $this->assertDatabaseHas('orders', ['subtotal_cents' => 2140, 'delivery_cents' => 10000, 'delivery_tax_cents' => 1300, 'tax_cents' => 1300]);
     }
 
+    public function test_staff_can_waive_flat_delivery_for_one_order(): void
+    {
+        $this->staff();
+        GeneralSetting::findOrFail(1)->update(['delivery_cents' => 10000, 'tax_basis_points' => 500, 'delivery_tax_basis_points' => 1300]);
+        $product = $this->product();
+        $payload = ['customer_id' => $this->customerId, 'items' => [['id' => $product->id, 'quantity' => 2]], 'fulfillment' => 'delivery'];
+        $waived = $this->postJson(route('admin.pos.quote'), $payload + ['delivery_override_cents' => 0])
+            ->assertOk()->assertJsonPath('suggested_delivery_cents', 13500)->assertJsonPath('delivery', 0)
+            ->assertJsonPath('delivery_tax', 0)->assertJsonPath('product_tax', 107)->assertJsonPath('total', 2247)->json();
+        $address = ['phone' => '555123', 'address' => '10 Test Street', 'city' => 'Toronto', 'province' => 'ON', 'postal_code' => 'M1M1M1', 'country' => 'Canada'];
+        $this->sale($waived, $address)->assertOk()->assertJsonPath('total', 2247);
+        $this->assertDatabaseHas('orders', ['fulfillment' => 'delivery', 'delivery_cents' => 0, 'delivery_tax_cents' => 0, 'tax_cents' => 107]);
+        $this->postJson(route('admin.pos.quote'), $payload)->assertOk()->assertJsonPath('delivery', 13500)->assertJsonPath('delivery_tax', 1755);
+    }
+
+    public function test_manual_delivery_amount_requires_valid_cents_and_order_processing_permission(): void
+    {
+        $user = $this->staff();
+        $product = $this->product();
+        $payload = ['customer_id' => $this->customerId, 'items' => [['id' => $product->id, 'quantity' => 1]], 'fulfillment' => 'delivery'];
+        foreach ([-1, '8.25', 'invalid', 1000000000] as $amount) {
+            $this->postJson(route('admin.pos.quote'), $payload + ['delivery_override_cents' => $amount])
+                ->assertUnprocessable()->assertJsonValidationErrors('delivery_override_cents');
+        }
+        $this->postJson(route('admin.pos.quote'), ['fulfillment' => 'pickup', 'delivery_override_cents' => 2500] + $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('delivery_override_cents');
+        $role = Role::create(['name' => 'Read-only products', 'permissions' => ['products.view']]);
+        $user->update(['role_id' => $role->id]);
+        $user->unsetRelation('role');
+        $this->postJson(route('admin.pos.quote'), $payload + ['delivery_override_cents' => 0])->assertForbidden();
+        $this->assertDatabaseCount('orders', 0);
+    }
+
     public function test_manual_line_prices_and_order_source_are_saved_without_changing_catalogue_prices(): void
     {
         $this->staff();
