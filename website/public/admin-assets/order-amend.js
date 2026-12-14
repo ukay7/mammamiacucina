@@ -30,7 +30,7 @@
   if(pickup)deliveryInput.value='0.00';
   form.querySelector('[data-fulfillment-charge-label]').textContent=pickup?'Pick up CAD':'Delivery charge CAD';
   form.querySelector('[data-fulfillment-total-label]').textContent=pickup?'Pick up':'Delivery charge';
-  deliveryInput.readOnly=pickup || form.dataset.matrixDelivery==='1';
+  deliveryInput.readOnly=pickup;
   const delivery=pickup?0:cents(deliveryInput);
   const productTax=valid?Math.floor((subtotal*Number(form.dataset.taxRate)+5000)/10000):null;
   const savedDelivery=form.dataset.originalDelivery!==''&&delivery===Number(form.dataset.originalDelivery);

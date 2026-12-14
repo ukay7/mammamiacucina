@@ -95,8 +95,7 @@
 <p class="pos-help my-3">This order will be sent to the warehouse for packing.</p>
 @endif
 <p id="pos-credit-warning" role="status"></p>
-<div id="pos-etransfer-account" hidden>@include('partials.etransfer-instructions')</div>
-<div id="pos-transfer-upload" hidden><label>Receipt / cheque photo (optional)<input class="form-control" type="file" id="pos-transfer-file" accept="image/jpeg,image/png,image/webp,application/pdf"></label><p class="pos-help">Upload now or from the order after saving. JPG, PNG, WebP or PDF, maximum 5 MB. Admin verifies payment separately from fulfillment.</p></div>
+<input type="file" id="pos-transfer-file" hidden disabled aria-hidden="true">
 <label>Notes (optional)<textarea class="form-control" name="notes" rows="2" maxlength="2000"></textarea></label>
 @include('partials.delivery-address',['addressPrefix'=>'pos-delivery'])
 <div id="pos-delivery-choice" hidden><label>Delivery service<select class="form-control" name="delivery_service" id="pos-delivery-service"><option value="">Enter postal code first</option></select></label><p id="pos-delivery-description" class="pos-help" role="status"></p></div>
@@ -108,7 +107,7 @@
 </div></form>
 </dialog>
 @if(auth()->user()->isSuper())@include('admin.pos.drafts')@endif
-<dialog id="pos-success" aria-labelledby="success-heading"><div class="pos-success-body"><span class="pos-success-icon" aria-hidden="true">✓</span><span class="pos-eyebrow">ALL DONE</span><h2 id="success-heading">Sale completed</h2><p id="success-number"></p><strong id="success-total"></strong><p id="success-status"></p><a class="btn btn-primary" id="saved-order-link">View order / upload receipt</a><a class="btn btn-outline-primary" id="receipt-link" target="_blank" rel="noopener">Print receipt / PDF</a><button class="btn btn-primary" id="new-sale" type="button">Start next sale</button></div></dialog>
+<dialog id="pos-success" aria-labelledby="success-heading"><div class="pos-success-body"><span class="pos-success-icon" aria-hidden="true">✓</span><span class="pos-eyebrow">ALL DONE</span><h2 id="success-heading">Sale completed</h2><p id="success-number"></p><strong id="success-total"></strong><p id="success-status"></p><a class="btn btn-primary" id="saved-order-link">View order / upload receipt</a><a class="btn btn-outline-primary" id="receipt-link" target="_blank" rel="noopener">Print receipt / PDF</a><a class="btn btn-outline-primary" id="delivery-form-link" target="_blank" rel="noopener">Delivery Form</a><button class="btn btn-primary" id="new-sale" type="button">Start next sale</button></div></dialog>
 </div>
 <script src="{{ asset('admin-assets/scanner-libs/zxing-browser-0.1.5.min.js') }}"></script>
 <script src="{{ asset('assets/js/delivery-address.js') }}?v={{ filemtime(public_path('assets/js/delivery-address.js')) }}"></script>

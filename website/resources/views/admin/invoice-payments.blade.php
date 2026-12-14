@@ -14,11 +14,6 @@
                             <option value="{{ $key }}" @selected($filter === $key)>{{ $label }}</option>
                         @endforeach
                     @endif
-                    <optgroup label="Card checkout status">
-                        @foreach(\App\Models\InvoicePayment::STATUSES as $key => $label)
-                            <option value="{{ $key }}" @selected($filter === $key)>{{ $key === 'paid' && $canViewOrderPayments ? 'Paid / received' : $label }}</option>
-                        @endforeach
-                    </optgroup>
                 </select>
             </label>
             <button class="btn btn-primary" type="submit">Filter</button>

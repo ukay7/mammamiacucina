@@ -179,6 +179,14 @@ class WarehouseWorkflowTest extends TestCase
         $this->assertEquals(1, $o->items()->first()->packed);
         $this->pack($o, 'ready')->assertSessionHasNoErrors();
         $this->actingAs($admin);
+        $this->get(route('admin.orders.completed'))->assertOk()->assertSee($o->number);
+        $this->get(route('admin.orders.index'))->assertOk()->assertDontSee($o->number);
+        $this->assertSame('unpaid', $o->fresh()->payment_status);
+        $readyEmail = \App\Models\EmailHistory::where('event_key', 'order-status:'.$o->id.':'.$o->fresh()->revision.':ready_to_dispatch')->firstOrFail();
+        $invoiceNumber = $o->fresh()->invoice->label;
+        $this->assertSame($invoiceNumber, $readyEmail->payload['document']['doc']['number']);
+        $this->assertSame($invoiceNumber.'.pdf', $readyEmail->attachmentFilename());
+        $this->assertStringContainsString($invoiceNumber, view('emails.order-document', $readyEmail->payload['document'])->render());
         $this->moveStatus($o, 'out_for_delivery')->assertOk();
         $this->moveStatus($o, 'delivered')->assertOk();
         $this->moveStatus($o, 'completed')->assertUnprocessable();

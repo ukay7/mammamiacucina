@@ -22,6 +22,7 @@ class PasswordVaultController extends Controller
 
         return view('admin.password-vault.index', [
             'initialized' => $initialized,
+            'recoveryEnabled' => $initialized && $this->vault->recoveryEnabled(),
             'unlocked' => $grant !== null,
             'expiresAt' => $grant['expires'] ?? null,
             'entries' => $grant === null ? [] : $this->vault->entries($grant['key']),
@@ -69,6 +70,42 @@ class PasswordVaultController extends Controller
         $this->audit($request, 'unlocked');
 
         return $this->indexRedirect('Password Vault unlocked.');
+    }
+
+    public function enrollRecovery(Request $request)
+    {
+        $data = $request->validate([
+            'vault_admin_password' => 'required|string|max:4096',
+            'vault_passphrase' => 'nullable|string|min:10|max:512|confirmed|different:vault_admin_password|regex:/\S/',
+        ]);
+        $this->checkAccountPassword($request, $data['vault_admin_password']);
+        $recovery = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $data) {
+            \Illuminate\Support\Facades\DB::table('password_vaults')->where('id', 1)->lockForUpdate()->firstOrFail();
+            $grant = $this->grant($request);
+            return [
+                'code' => $this->vault->enrollRecovery($grant['key'], $data['vault_passphrase'] ?? null),
+                'expiresAt' => $grant['expires'],
+            ];
+        });
+        $this->audit($request, 'recovery_key_generated');
+
+        return view('admin.password-vault.recovery-key', $recovery);
+    }
+
+    public function recover(Request $request)
+    {
+        $data = $request->validate([
+            'vault_admin_password' => 'required|string|max:4096',
+            'vault_recovery_code' => 'required|string|size:64',
+            'vault_passphrase' => 'required|string|min:10|max:512|confirmed|different:vault_admin_password',
+        ]);
+        $this->checkAccountPassword($request, $data['vault_admin_password']);
+        if (trim($data['vault_passphrase']) === '' || !$this->vault->recover($data['vault_recovery_code'], $data['vault_passphrase'])) {
+            $this->authenticationFailed($request);
+        }
+        $this->sessions->close($request);
+        $this->audit($request, 'passphrase_reset');
+        return $this->indexRedirect('Vault password updated. Unlock the vault and generate a new recovery key.');
     }
 
     public function lock(Request $request)

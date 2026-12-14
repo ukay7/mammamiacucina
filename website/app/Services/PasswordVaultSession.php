@@ -5,6 +5,7 @@ namespace App\Services;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Cookie as ResponseCookie;
 
 class PasswordVaultSession
@@ -60,6 +61,7 @@ class PasswordVaultSession
     {
         $user = $request->user();
 
-        return 'password-vault:'.hash('sha256', $user->id."\0".$request->session()->getId()."\0".$user->getAuthPassword());
+        $wrappedKey = DB::table('password_vaults')->where('id', 1)->value('wrapped_key');
+        return 'password-vault:'.hash('sha256', implode("\0", [$user->id, $request->session()->getId(), $user->getAuthPassword(), $wrappedKey]));
     }
 }

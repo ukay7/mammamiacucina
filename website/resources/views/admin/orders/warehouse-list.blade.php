@@ -2,7 +2,7 @@
 <section class="warehouse-orders" aria-label="Warehouse orders">
     <header class="warehouse-list-heading">
         <h1><i class="fas fa-box" aria-hidden="true"></i> {{ $completed?'Completed Orders':'Pending Orders' }}</h1>
-        <p>{{ $completed?'Completed orders created by you.':'Incoming orders and orders released for packing.' }}</p>
+        <p>{{ $completed?'Packed orders ready for handover and your fulfilled orders.':'Incoming orders and orders released for packing.' }}</p>
     </header>
     <details class="warehouse-filter-drawer" open>
     <summary><span><i class="fas fa-filter" aria-hidden="true"></i> Search &amp; filters @if($search || request('status'))<small> · Filters applied</small>@endif</span><i class="fas fa-chevron-down" aria-hidden="true"></i></summary>
@@ -12,7 +12,7 @@
         <label class="warehouse-search"><span class="sr-only">Search orders</span><i class="fas fa-search" aria-hidden="true"></i><input class="form-control" type="search" name="q" value="{{ $search }}" placeholder="Order number, business, customer or email"></label>
         <label>From<input class="form-control" type="date" name="from" value="{{ $from }}" required></label>
         <label>To<input class="form-control" type="date" name="to" value="{{ $to }}" required></label>
-        <label>Status<select class="form-control" name="status"><option value="">All statuses</option>@foreach(\App\Models\Order::STATUSES as $key=>$label)@if(($key==='completed')===$completed)<option value="{{ $key }}" @selected(request('status')===$key)>{{ $label }}</option>@endif @endforeach</select></label>
+        <label>Status<select class="form-control" name="status"><option value="">All statuses</option>@foreach(\App\Models\Order::STATUSES as $key=>$label)@if(in_array($key, \App\Models\Order::PACKED_STATUSES, true)===$completed)<option value="{{ $key }}" @selected(request('status')===$key)>{{ $label }}</option>@endif @endforeach</select></label>
         <label>Rows<select class="form-control" name="per_page">@foreach([10,20,50,100] as $size)<option value="{{ $size }}" @selected((int)request('per_page',20)===$size)>{{ $size }}</option>@endforeach</select></label>
         <button class="btn btn-primary" type="submit"><i class="fas fa-search" aria-hidden="true"></i> Filter</button>
         <a class="btn btn-outline-primary" href="{{ route($listRoute) }}"><i class="fas fa-undo" aria-hidden="true"></i> Reset</a>

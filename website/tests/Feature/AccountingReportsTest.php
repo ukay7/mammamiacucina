@@ -40,6 +40,24 @@ class AccountingReportsTest extends TestCase
         $this->post(route('admin.accounting.import'))->assertForbidden();
     }
 
+    public function test_customer_suggestions_and_report_rows_open_the_correct_profile_order_and_document(): void
+    {
+        $order = $this->order();
+        $order->customer->update(['account_type' => 'business', 'business_name' => 'Lookup Boutique']);
+        $order->items()->create(['name' => 'Test item', 'quantity' => 1, 'unit_cents' => 10000, 'line_cents' => 10000]);
+        $invoice = app(CustomerInvoicing::class)->issue($order);
+        $super = User::factory()->create(['role_id' => Role::where('is_super', true)->value('id'), 'is_active' => true]);
+        $this->actingAs($super);
+        $profile = route('admin.customers.show', $order->customer_id);
+        foreach (['Lookup Boutique', '#'.$order->customer_id] as $term) {
+            $this->getJson(route('admin.customers.suggestions', ['q' => $term]))->assertOk()->assertJsonPath('0.href', $profile);
+        }
+        $this->get(route('admin.accounting.report', 'receivables'))->assertOk()->assertSee($profile);
+        $this->get(route('admin.accounting.report', ['documents', 'document_number' => $invoice->label]))
+            ->assertOk()->assertSee($profile)->assertSee(route('admin.orders.show', $order))->assertSee('View document');
+        $this->actingAs($this->accountant())->getJson(route('admin.customers.suggestions', ['q' => 'Lookup']))->assertForbidden();
+    }
+
     public function test_cash_flow_reports_confirmed_payments_until_bank_journals_are_available(): void
     {
         $dates = ['from' => '2026-11-01', 'to' => '2026-11-30'];

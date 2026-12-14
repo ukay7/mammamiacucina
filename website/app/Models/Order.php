@@ -94,6 +94,8 @@ class Order extends Model
         return self::POS_CHANNELS[$this->order_channel] ?? ($this->source === 'pos' ? 'Quick Sale / POS' : 'Website');
     }
 
+    public const PACKED_STATUSES = ['ready_to_dispatch', 'out_for_delivery', 'delivered', 'completed'];
+
     public const STATUSES = ['parked_admin' => 'Parked to Admin', 'awaiting_payment' => 'Awaiting payment', 'payment_review' => 'Payment needs review', 'out_for_delivery' => 'Out for Delivery', 'delivered' => 'Delivered', 'completed' => 'Completed', 'warehouse_pending' => 'Sent to warehouse', 'packing' => 'Packing', 'warehouse_issue' => 'Warehouse issue — admin action needed', 'ready_to_dispatch' => 'Ready for dispatch', 'cancelled' => 'Cancelled'];
 
     public function getStatusLabelAttribute(): string

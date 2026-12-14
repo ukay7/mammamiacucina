@@ -15,7 +15,7 @@
     const customerForm=$('#pos-customer-form');
     const addressPicker=form.querySelector('[data-delivery-address]').deliveryAddressPicker;
     const schedulePicker=form.querySelector('[data-delivery-schedule]').deliverySchedulePicker;
-    let customerId=null, customerVersion=0, customerReady=false, orderDiscountBps=0, frozenReceipt=null, cashPaymentStatus='paid';
+    let customerId=null, customerVersion=0, customerReady=false, orderDiscountBps=0, frozenReceipt=null, cashPaymentStatus=null;
     let quote = null, submitting = false, reviewing = false, pendingScans = 0, frozenPayload = null;
     let drafts=null, products=null, draftBusy=false, confirmingCustomer=false;
     let quoteSerial=0, activeReviewSerial=0, deliverySerial=0, deliveryTimer, deliveryOptionsDirty=false;
@@ -512,16 +512,19 @@
     }
     function configurePayment(){
         const method=form.elements.payment_method.value,manual=['etransfer','cheque'].includes(method),credit=method==='credit';
+        const pickup=$('#fulfillment').value==='pickup';
+        const cashOption=form.elements.payment_method.querySelector('[value=cash]');
+        if(cashOption) cashOption.textContent=pickup?'Cash on pickup':'Cash on delivery';
         form.elements.payment_status.disabled=method!=='cash';
         form.elements.payment_status.querySelector('[value=unpaid]').disabled=false;
         form.elements.payment_status.querySelector('[value=unpaid]').textContent=credit?'Unpaid · Line of Credit':manual?'Unpaid · Awaiting Admin Verification':'Unpaid · collect on '+($('#fulfillment').value==='pickup'?'pickup':'delivery');
-        form.elements.payment_status.value=method==='cash'?cashPaymentStatus:'unpaid';
-        $('#pos-transfer-upload').hidden=!manual;
-        $('#pos-etransfer-account').hidden=method!=='etransfer';
+        form.elements.payment_status.value=method==='cash'?(cashPaymentStatus ?? (pickup?'paid':'unpaid')):'unpaid';
+
         $('#pos-credit-warning').textContent=credit?($('#pos-credit-warning').dataset.projected||''):($('#pos-credit-warning').dataset.current||'');
     }
     form.elements.payment_method.addEventListener('change',configurePayment);
     form.elements.payment_status.addEventListener('change',()=>{if(form.elements.payment_method.value==='cash')cashPaymentStatus=form.elements.payment_status.value;});
+    $('#fulfillment').addEventListener('change',()=>{cashPaymentStatus=null;configurePayment();});
     function configureDelivery(){
         const delivery=$('#fulfillment').value==='delivery';
         addressPicker.setDelivery(delivery,submitting||!!frozenPayload);
@@ -647,7 +650,8 @@
             $('#success-heading').textContent=data.status==='Completed'?'Sale completed':'Order saved';
             $('#success-status').textContent=uploadMessage||data.status+' · '+data.payment_status_label;
             $('#saved-order-link').href=data.order_url;
-            $('#receipt-link').href=data.print_url;$('#receipt-link').textContent=data.payment_status==='paid'?'Print receipt / PDF':'Print order / PDF';success.showModal();form.reset();cashPaymentStatus='paid';customerForm.reset();customerId=null;customerVersion++;customerGate(false);$('#pos-new-customer').hidden=true;$('#pos-new-customer').querySelectorAll('input,select,textarea').forEach(el=>el.disabled=true);$('#pos-customer-summary').textContent='Select a customer to start the next sale.';$('#pos-results').replaceChildren();
+            $('#delivery-form-link').href=data.delivery_form_url;
+            $('#receipt-link').href=data.print_url;$('#receipt-link').textContent=data.payment_status==='paid'?'Print receipt / PDF':'Print order / PDF';success.showModal();form.reset();cashPaymentStatus=null;customerForm.reset();customerId=null;customerVersion++;customerGate(false);$('#pos-new-customer').hidden=true;$('#pos-new-customer').querySelectorAll('input,select,textarea').forEach(el=>el.disabled=true);$('#pos-customer-summary').textContent='Select a customer to start the next sale.';$('#pos-results').replaceChildren();
             syncCustomerPicker();closeCustomerPicker();products.reset();$('#pos-feedback').hidden=true;
             drafts?.placed();
         }catch(error){
@@ -663,7 +667,7 @@
     function resetDraftCart(){
         resetDeliveryCharge();
         stopCamera();products?.reset();clearTimeout(deliveryTimer);quoteSerial++;deliverySerial++;customerVersion++;
-        cart.clear();quote=null;customerId=null;cashPaymentStatus='paid';form.reset();customerForm.reset();
+        cart.clear();quote=null;customerId=null;cashPaymentStatus=null;form.reset();customerForm.reset();
         $('#fulfillment').value='pickup';
         // Reset choices that fillQuote may have restricted for a previous customer.
         form.elements.payment_method.replaceChildren(...Object.entries({cash:'Cash',etransfer:'E-transfer',cheque:'Cheque',credit:'Customer Credit'}).map(([value,label])=>new Option(label,value)));
@@ -713,7 +717,7 @@
             if(state.fulfillment==='delivery')deliveryOverrideCents=state.checkout.delivery_override_cents??null;
             for(const key of ['phone','notes','payment_method','payment_status'])form.elements[key].value=state.checkout[key]||'';
             form.elements.order_channel.value=state.checkout.order_channel||'in_person';
-            cashPaymentStatus=state.checkout.payment_method==='cash'?state.checkout.payment_status:'paid';
+            cashPaymentStatus=state.checkout.payment_method==='cash'?state.checkout.payment_status:null;
             if(state.checkout.delivery_service)form.elements.delivery_service.add(new Option(state.checkout.delivery_service,state.checkout.delivery_service));
             form.elements.delivery_service.value=state.checkout.delivery_service||'';
             addressPicker.restore(state.address);schedulePicker.restore(state.schedule);configureDelivery();

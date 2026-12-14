@@ -56,12 +56,14 @@ class AccountingDocuments
                         && ! array_intersect($lookup, array_map(fn ($ref) => mb_strtolower((string) $ref), [$reference, ...$references]))) continue;
                     $row[] = implode(', ', array_unique(array_filter($references, fn ($ref) => filled($ref))));
                 }
+                $row[] = $kind === 'invoice' ? $record->order_id : ($record->order_id ?? '');
                 $rows[] = [$recordedAt?->timestamp ?? PHP_INT_MIN, $row];
             }
         }
         usort($rows, fn ($a, $b) => $b[0] <=> $a[0]);
         $headers = ['Recorded (Toronto)', 'Document type', 'Reference', 'Customer #', 'Recorded CAD', 'Tax CAD', 'Current balance CAD', 'PDF', 'Customer'];
         if ($lookup) $headers[] = 'Related references';
+        $headers[] = 'Order ID';
         return [$headers, array_column($rows, 1), 'Each row identifies a source document or saved version. Amounts across document types should not be added together.'];
     }
 
@@ -159,7 +161,7 @@ class AccountingDocuments
             ->when($f['payment_status'] ?? null, fn ($q, $v) => $q->where('o.payment_status', $v))
             ->when($f['method'] ?? null, fn ($q, $v) => $q->where($kind === 'settlement' ? 'd.method' : 'o.payment_method', $v));
 
-        $query->addSelect('c.business_name', 'o.first_name', 'o.last_name', 'o.number as order_number');
+        $query->addSelect('c.business_name', 'o.first_name', 'o.last_name', 'o.number as order_number', 'o.id as order_id');
 
         return $query->selectRaw("d.id, o.customer_id, $date AS recorded_at, $select")->lazyById(200, 'd.id', 'id')
             ->map(function ($row) {

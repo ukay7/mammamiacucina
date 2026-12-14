@@ -22,7 +22,7 @@ class EtransferAccountTest extends TestCase
             'tax'=>number_format($settings->tax_basis_points/100,2,'.',''),'etransfer_email'=>$email];
     }
 
-    public function test_receiving_email_is_configurable_and_shared_by_customer_checkout_pos_and_receipt_uploads(): void
+    public function test_receiving_email_is_configurable_and_shown_at_customer_checkout_and_receipt_upload(): void
     {
         $settings=GeneralSetting::findOrFail(1);
         $this->assertSame('info@mammamiacucina.ca',$settings->etransfer_email);
@@ -34,7 +34,7 @@ class EtransferAccountTest extends TestCase
         $this->assertSame('transfers@example.test',$settings->fresh()->etransfer_email);
         $this->assertSame($contactEmail,$settings->fresh()->email);
         $this->put(route('admin.settings.update'),$data)->assertSessionHasErrors('settings');
-        $this->get(route('admin.pos.index'))->assertOk()->assertSee('pos-etransfer-account')->assertSee('E-transfer account: transfers@example.test');
+        $this->get(route('admin.pos.index'))->assertOk()->assertDontSee('pos-etransfer-account')->assertDontSee('Receipt / cheque photo (optional)');
 
         $user=User::factory()->create(['account_type'=>'individual','is_active'=>true,'role_id'=>Role::where('name','Customer')->value('id')]);
         $this->actingAs($user);

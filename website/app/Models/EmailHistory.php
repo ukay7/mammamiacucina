@@ -10,6 +10,7 @@ class EmailHistory extends Model {
   return $this->alternate_recipient ? [$this->recipient,$this->alternate_recipient] : [$this->recipient];
  }
  public function attachmentFilename(): string {
+  if ($this->type === 'order_status' && str_ends_with((string)$this->event_key, ':ready_to_dispatch')) return ($this->order?->invoice?->label ?? 'invoice').'.pdf';
   return $this->type === 'customer_statement' ? 'statement-of-account.pdf' : 'order-'.$this->id.'.pdf';
  }
  protected static function booted():void {

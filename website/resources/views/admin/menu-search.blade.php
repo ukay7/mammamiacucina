@@ -1,9 +1,13 @@
 @php
     $canFindDocuments = auth()->user()->hasAdminPermission('accounting.view')
         && \App\Services\AdminNavigation::allowed(auth()->user(), \App\Services\AdminNavigation::nodes()['access.admin.accounting.index']);
+    $canFindCustomers = auth()->user()->hasAdminPermission('orders.view')
+        && \App\Services\AdminNavigation::allowed(auth()->user(), \App\Services\AdminNavigation::nodes()['access.admin.customers.index']);
     $searchLabel = $canFindDocuments ? 'Search by document number or page name' : 'Search the admin menu';
+    if ($canFindCustomers) $searchLabel = $canFindDocuments ? 'Search customers, documents or pages' : 'Search customers or pages';
 @endphp
 <dialog class="mmc-menu-search" id="admin-menu-search" aria-labelledby="admin-menu-search-title"
+        @if($canFindCustomers) data-customer-search="{{ route('admin.customers.suggestions') }}" @endif
         @if($canFindDocuments) data-document-report="{{ route('admin.accounting.report', 'documents') }}" @endif>
     <header class="d-flex justify-content-between align-items-center mb-3">
         <h2 class="mb-0" id="admin-menu-search-title">{{ $canFindDocuments ? 'Find a document or page' : 'Go to a page' }}</h2>

@@ -37,6 +37,9 @@ class CustomerEmails
             return;
         }
         $message = EmailTemplate::renderMessage($type, $values + ['site_name' => 'Mamma Mia Cucina']);
+        if ($type === 'order_status' && isset($document['doc']['number'])) {
+            $message['body'] .= "\n\nAttached invoice: ".$document['doc']['number'];
+        }
         if ($type === 'new_order_notification' && isset($values['office_details'])) {
             $message['body'] .= "\n\nOrder details\n".$values['office_details'];
         }
@@ -87,7 +90,7 @@ class CustomerEmails
             return;
         }
         $money = fn ($c) => $c === null ? 'To be confirmed' : ($c < 0 ? '-' : '').'$'.number_format(abs($c) / 100, 2).' '.($order->currency ?: 'CAD');
-        $status = $order->status === 'ready_to_dispatch' && $order->fulfillment === 'pickup' ? 'Ready for pickup' : $order->status_label;
+        $status = $order->status === 'ready_to_dispatch' ? ($order->fulfillment === 'pickup' ? 'Ready for pickup' : 'Ready for delivery') : $order->status_label;
         $instructions = match ($order->payment_method) {
             'cheque', 'etransfer' => 'If payment is outstanding, sign in to your customer portal and upload your payment receipt or cheque photo. Uploading a receipt does not confirm payment; our team verifies funds received or cheque clearance separately from delivery.',
             'credit' => 'This order is on customer credit. The outstanding balance remains due until settled.',
@@ -124,6 +127,9 @@ class CustomerEmails
                 $values['payment_method'] = $document['doc']['receipt_payment_method'];
                 $document['values'] = $values;
             }
+        }
+        if ($type === 'order_status' && $order->status === 'ready_to_dispatch' && $order->invoice) {
+            $document = ['doc' => app(DocumentTheme::class)->invoice($order->invoice)];
         }
         $this->queue($key, $type, (string) $order->email, $values, $document, $order->customer);
         if ($type === 'order_confirmation') {

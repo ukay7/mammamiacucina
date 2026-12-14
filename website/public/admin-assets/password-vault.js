@@ -39,7 +39,9 @@
     vault.querySelector('[data-vault-lock]')?.addEventListener('submit', clearPage);
     window.addEventListener('pagehide', clearPage);
     window.addEventListener('pageshow', event => {
-        if (event.persisted) window.location.reload();
+        if (!event.persisted) return;
+        if (vault.querySelector('[data-recovery-key]')) returnToVault();
+        else window.location.reload();
     });
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) clearReveal();

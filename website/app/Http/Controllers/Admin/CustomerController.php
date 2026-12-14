@@ -22,6 +22,22 @@ class CustomerController extends Controller {
   }
   return redirect()->route('admin.customers.show',$customer)->with('status',$customer->user->businessApprovalPending()?'Business customer created and awaiting approval.':'Customer created. Login uses the email and password you entered.');
  }
+ public function suggestions(Request $request)
+ {
+     $term = trim($request->validate(['q' => 'required|string|max:150'])['q']);
+     $digits = ltrim($term, '#');
+     $customers = Customer::query()->where(function ($query) use ($term, $digits) {
+         if (ctype_digit($digits)) {
+             $query->where('id', $digits);
+         } else {
+             $query->where('business_name', 'like', '%'.$term.'%')->orWhere('name', 'like', '%'.$term.'%');
+         }
+     })->orderBy('business_name')->orderBy('name')->orderBy('id')->limit(8)->get(['id', 'name', 'business_name']);
+     return response()->json($customers->map(fn ($c) => [
+         'label' => ($c->business_name ?: $c->name).' #'.$c->id,
+         'group' => 'Customer profile', 'href' => route('admin.customers.show', $c),
+     ]));
+ }
  public function index(Request $request,\App\Services\CustomerColumns $columns){
   $columnLabels=$columns->labels();$selectedColumns=$columns->selected($request);
   $query=$this->listingQuery($request);

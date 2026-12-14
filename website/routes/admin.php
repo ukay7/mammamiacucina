@@ -34,6 +34,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('/', [PasswordVaultController::class, 'index'])->name('index');
             Route::post('/setup', [PasswordVaultController::class, 'setup'])->middleware('throttle:6,10,password-vault-unlock')->block(10, 10)->name('setup');
             Route::post('/unlock', [PasswordVaultController::class, 'unlock'])->middleware('throttle:6,10,password-vault-unlock')->block(10, 10)->name('unlock');
+            Route::post('/recovery-key', [PasswordVaultController::class, 'enrollRecovery'])->middleware('throttle:6,10,password-vault-unlock')->block(10, 10)->name('enrollRecovery');
+            Route::post('/recover', [PasswordVaultController::class, 'recover'])->middleware('throttle:6,10,password-vault-unlock')->block(10, 10)->name('recover');
             Route::post('/lock', [PasswordVaultController::class, 'lock'])->block(10, 10)->name('lock');
             Route::get('/entries/create', [PasswordVaultController::class, 'create'])->name('create');
             Route::post('/entries', [PasswordVaultController::class, 'store'])->name('store');
@@ -116,6 +118,7 @@ Route::resource('catalogue',\App\Http\Controllers\CatalogueBookController::class
             Route::get('/customer-summary', [PosController::class, 'customerSummary'])->name('customer-summary');
             Route::get('/orders', [PosController::class, 'orders'])->name('orders');
             Route::post('/orders/{order}/handover', [PosController::class, 'handover'])->name('handover');
+            Route::get('/orders/{order}/delivery-form', [OrderController::class, 'posDeliveryForm'])->name('delivery-form');
             Route::get('/orders/{order}', [PosController::class, 'order'])->name('order');
             Route::get('/products', [PosController::class, 'products'])->name('products');
             Route::get('/recommendations', [PosController::class, 'recommendations'])->name('recommendations');
@@ -273,6 +276,7 @@ Route::resource('catalogue',\App\Http\Controllers\CatalogueBookController::class
         Route::post('/customers/{customer}/approve-business', [\App\Http\Controllers\Admin\CustomerController::class,'approveBusiness'])->middleware(AdminAccess::class.':customers.approve')->name('customers.approve-business');
         Route::post('/customers/{customer}/active', [\App\Http\Controllers\Admin\CustomerController::class,'active'])->middleware(AdminAccess::class.':customers.manage')->name('customers.active');
         Route::post('/customers/{customer}/verification', [\App\Http\Controllers\Admin\CustomerController::class,'resend'])->middleware([AdminAccess::class.':customers.manage','throttle:5,1'])->name('customers.resend');
+        Route::get('/customers/suggestions', [\App\Http\Controllers\Admin\CustomerController::class, 'suggestions'])->middleware(AdminAccess::class.':orders.view')->name('customers.suggestions');
         Route::get('/customers', [\App\Http\Controllers\Admin\CustomerController::class, 'index'])->middleware(AdminAccess::class.':orders.view')->name('customers.index');
         Route::get('/customers/business-requests', [\App\Http\Controllers\Admin\CustomerController::class, 'businessRequests'])->middleware(AdminAccess::class.':orders.view')->name('customers.business-requests');
         Route::get('/customers/{customer}', [\App\Http\Controllers\Admin\CustomerController::class, 'show'])->middleware(AdminAccess::class.':orders.view')->name('customers.show');

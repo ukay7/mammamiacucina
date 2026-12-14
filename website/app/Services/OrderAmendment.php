@@ -214,11 +214,15 @@ class OrderAmendment
                 $postal=DeliveryQuote::postal($data['postal_code']??'');
                 $chosen=$data['delivery_service']??$order->delivery_service;
                 $same=$order->fulfillment==='delivery' && $order->delivery_service && $chosen===$order->delivery_service && $postal===DeliveryQuote::postal($order->delivery_to_postal?:$order->postal_code);
+                $manualCharge = (bool) ($data['delivery_override'] ?? false);
                 if($same){
-                    if($delivery!==(int)$order->delivery_cents)$this->fail('Keep the saved delivery charge for this route, or change the service/destination to obtain a new quote.');
+                    if(!$manualCharge && $delivery!==(int)$order->delivery_cents)$this->fail('Keep the saved delivery charge for this route, or change the service/destination to obtain a new quote.');
                 }else{
                     $route=app(DeliveryQuote::class)->quote($settings->warehouse_postal_code??'',$postal,$chosen??'',$settings);
-                    if($delivery!==$route['delivery_cents'])$this->fail('Delivery rate changed. Select the service again to review the updated total.');
+                    if(!$manualCharge && $delivery!==$route['delivery_cents'])$this->fail('Delivery rate changed. Select the service again to review the updated total.');
+                }
+                if ($manualCharge) {
+                    $route['delivery_rate_cents'] = $delivery;
                 }
                 $data['postal_code']=$postal;
             }

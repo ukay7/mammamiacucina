@@ -42,20 +42,12 @@ class PasswordVault
             return null;
         }
 
-        $salt = random_bytes(SODIUM_CRYPTO_PWHASH_SALTBYTES);
         $key = random_bytes(self::KEY_BYTES);
-        $wrappingKey = $this->deriveKey($passphrase, $salt);
-        try {
-            $wrapped = $this->encrypt($key, $wrappingKey, self::WRAPPED_KEY_CONTEXT);
-        } finally {
-            sodium_memzero($wrappingKey);
-        }
+        $columns = $this->wrapForPassphrase($key, $passphrase);
 
         try {
-            DB::table('password_vaults')->insert([
+            DB::table('password_vaults')->insert($columns + [
                 'id' => self::VAULT_ID,
-                'salt' => base64_encode($salt),
-                'wrapped_key' => $wrapped,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
@@ -90,6 +82,53 @@ class PasswordVault
         }
 
         return $key !== null && strlen($key) === self::KEY_BYTES ? $key : null;
+    }
+
+    public function recoveryEnabled(): bool
+    {
+        return DB::table('password_vaults')->where('id', self::VAULT_ID)->whereNotNull('recovery_wrapped_key')->exists();
+    }
+
+    public function enrollRecovery(#[SensitiveParameter] string $key, #[SensitiveParameter] ?string $passphrase = null): string
+    {
+        $this->requireKey($key);
+        $code = random_bytes(self::KEY_BYTES);
+        $wrapped = $this->encrypt($key, $code, self::WRAPPED_KEY_CONTEXT.'/recovery');
+        $changes = $passphrase === null ? [] : $this->wrapForPassphrase($key, $passphrase);
+        DB::table('password_vaults')->where('id', self::VAULT_ID)->update($changes + ['recovery_wrapped_key' => $wrapped, 'updated_at' => now()]);
+
+        return bin2hex($code);
+    }
+
+    public function recover(#[SensitiveParameter] string $code, #[SensitiveParameter] string $passphrase): bool
+    {
+        if (strlen($code) !== 64 || !ctype_xdigit($code)) return false;
+
+        return DB::transaction(function () use ($code, $passphrase) {
+            $query = DB::table('password_vaults')->where('id', self::VAULT_ID);
+            $wrapped = $query->lockForUpdate()->value('recovery_wrapped_key');
+            if (!$wrapped) return false;
+            $key = $this->decrypt($wrapped, hex2bin($code), self::WRAPPED_KEY_CONTEXT.'/recovery');
+            if ($key === null) return false;
+
+            try {
+                $query->update($this->wrapForPassphrase($key, $passphrase) + ['recovery_wrapped_key' => null, 'updated_at' => now()]);
+            } finally {
+                sodium_memzero($key);
+            }
+            return true;
+        }, 3);
+    }
+
+    private function wrapForPassphrase(#[SensitiveParameter] string $key, #[SensitiveParameter] string $passphrase): array
+    {
+        $salt = random_bytes(SODIUM_CRYPTO_PWHASH_SALTBYTES);
+        $wrappingKey = $this->deriveKey($passphrase, $salt);
+        try {
+            return ['salt' => base64_encode($salt), 'wrapped_key' => $this->encrypt($key, $wrappingKey, self::WRAPPED_KEY_CONTEXT)];
+        } finally {
+            sodium_memzero($wrappingKey);
+        }
     }
 
     public function entries(#[SensitiveParameter] string $key): array

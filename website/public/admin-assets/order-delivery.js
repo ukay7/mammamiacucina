@@ -3,7 +3,10 @@
  const feedback=document.querySelector('#amend-delivery-feedback');let serial=0,timer,valid=true;
  function pickup(){return form.elements.fulfillment.value==='pickup';}
  function mode(){select.disabled=pickup();select.required=!pickup();}
- function invalidate(){valid=false;form.elements.delivery.value='';form.elements.delivery.dispatchEvent(new Event('input',{bubbles:true}));feedback.textContent='Checking delivery price…';}
+ form.elements.delivery.addEventListener('input',event=>{
+  if(event.isTrusted && !pickup()) form.elements.delivery_override.value='1';
+ });
+ function invalidate(){form.elements.delivery_override.value='0';valid=false;form.elements.delivery.value='';form.elements.delivery.dispatchEvent(new Event('input',{bubbles:true}));feedback.textContent='Checking delivery price…';}
  async function quote(){
   const run=++serial;mode();if(pickup()){valid=true;feedback.textContent='Collected in store · no delivery charge.';return;}
   invalidate();const chosen=select.value;

@@ -22,6 +22,18 @@
                 </div>
             </div>
 
+            <details class="mb-3">
+                <summary>Vault recovery key</summary>
+                <form method="post" action="{{ route('admin.password-vault.enrollRecovery') }}" autocomplete="off">
+                    @csrf
+                    <p>Keep this one-time key offline. Generating a key replaces any previous recovery key.</p>
+                    <label>Your admin account password <input class="form-control" type="password" name="vault_admin_password" autocomplete="current-password" required></label>
+                    <label>New vault password (optional)<input class="form-control" type="password" name="vault_passphrase" minlength="10" maxlength="512" autocomplete="new-password"></label>
+                    <label>Confirm new vault password<input class="form-control" type="password" name="vault_passphrase_confirmation" maxlength="512" autocomplete="new-password"></label>
+                    <button class="btn btn-outline-primary">Generate recovery key</button>
+                </form>
+            </details>
+
             @if($entries === [])
                 <p class="mb-0">No entries yet.</p>
             @else
@@ -51,7 +63,7 @@
             <h2><i class="fas fa-lock" aria-hidden="true"></i> {{ $initialized ? 'Unlock the shared vault' : 'Set up the shared vault' }}</h2>
             <p class="text-muted">Your admin password verifies your account. The master passphrase unlocks the shared vault.</p>
             @unless($initialized)
-                <p id="vault-passphrase-help">Use at least 16 characters and keep the passphrase safe. There is no passphrase reset.</p>
+                <p id="vault-passphrase-help">Use at least 16 characters and keep the passphrase safe. After setup, generate a recovery key and keep it somewhere private.</p>
             @endunless
             <form method="post" action="{{ route($initialized ? 'admin.password-vault.unlock' : 'admin.password-vault.setup') }}" autocomplete="off">
                 @csrf
@@ -72,6 +84,20 @@
                 @endunless
                 <button class="btn btn-primary" type="submit">{{ $initialized ? 'Unlock vault' : 'Set up vault' }}</button>
             </form>
+            @if($recoveryEnabled)
+                <details class="mt-3"><summary>Reset vault password with recovery key</summary>
+                    <form method="post" action="{{ route('admin.password-vault.recover') }}" autocomplete="off">
+                        @csrf
+                        <label>Your admin account password <input class="form-control" type="password" name="vault_admin_password" autocomplete="current-password" required></label>
+                        <label>One-time recovery key <input class="form-control" type="password" name="vault_recovery_code" maxlength="64" required></label>
+                        <label>New vault passphrase <input class="form-control" type="password" name="vault_passphrase" minlength="10" maxlength="512" autocomplete="new-password" required></label>
+                        <label>Confirm vault passphrase <input class="form-control" type="password" name="vault_passphrase_confirmation" minlength="10" maxlength="512" autocomplete="new-password" required></label>
+                        <button class="btn btn-primary">Reset vault password</button>
+                    </form>
+                </details>
+            @elseif($initialized)
+                <p class="mt-3">Unlock with the current passphrase to set up recovery.</p>
+            @endif
         </section>
     @endif
 </div>

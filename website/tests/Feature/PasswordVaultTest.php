@@ -203,6 +203,43 @@ class PasswordVaultTest extends TestCase
         $this->reveal($first)->assertOk()->assertExactJson(['password' => self::ENTRY_PASSWORD]);
     }
 
+    public function test_enrollment_can_change_the_password_and_revokes_the_old_grant(): void
+    {
+        $this->signInAsSuperAdmin();
+        $this->setupAndUnlock();
+        $entry = $this->storeEntry();
+        $new = $this->setupInput(['vault_passphrase' => 'Another fixture password!', 'vault_passphrase_confirmation' => 'Another fixture password!']);
+        $this->post(route('admin.password-vault.enrollRecovery'), $new)->assertOk();
+        $this->reveal($entry)->assertStatus(423);
+        $this->rememberGrant($this->post(route('admin.password-vault.unlock'), $new));
+        $this->reveal($entry)->assertExactJson(['password' => self::ENTRY_PASSWORD]);
+    }
+
+    public function test_recovery_key_resets_only_the_vault_and_preserves_credentials(): void
+    {
+        $admin = $this->signInAsSuperAdmin();
+        $this->setupAndUnlock();
+        $id = $this->storeEntry();
+        $url = route('admin.password-vault.enrollRecovery');
+        $this->post($url, ['vault_admin_password' => 'wrong'])->assertSessionHasErrors('vault');
+        $response = $this->post($url, ['vault_admin_password' => self::ADMIN_PASSWORD])
+            ->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $code = $response->viewData('code');
+        $reset = $this->setupInput(['vault_passphrase' => 'Fixture42!', 'vault_passphrase_confirmation' => 'Fixture42!', 'vault_recovery_code' => $code]);
+        $this->post(route('admin.password-vault.lock'));
+        $this->post(route('admin.password-vault.recover'), ['vault_recovery_code' => str_repeat('0', 64)] + $reset)->assertSessionHasErrors('vault');
+        $this->assertArrayNotHasKey('vault_recovery_code', session()->getOldInput());
+        $this->post(route('admin.password-vault.recover'), $reset)->assertRedirect(route('admin.password-vault.index'));
+        $this->assertNull(DB::table('password_vaults')->value('recovery_wrapped_key'));
+        $this->post(route('admin.password-vault.recover'), $reset)->assertSessionHasErrors('vault');
+        $this->post(route('admin.password-vault.unlock'), $this->unlockInput())->assertTooManyRequests();
+        $this->travel(11)->minutes();
+        $this->post(route('admin.password-vault.unlock'), $this->unlockInput())->assertSessionHasErrors('vault');
+        $this->rememberGrant($this->post(route('admin.password-vault.unlock'), $reset));
+        $this->reveal($id)->assertExactJson(['password' => self::ENTRY_PASSWORD]);
+        $this->assertTrue(Hash::check(self::ADMIN_PASSWORD, $admin->fresh()->getAuthPassword()));
+    }
+
     private function signInAsSuperAdmin(): User
     {
         $admin = User::factory()->create(['role_id' => Role::where('is_super', true)->value('id'), 'is_active' => true,

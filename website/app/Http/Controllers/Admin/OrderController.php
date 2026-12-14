@@ -83,7 +83,7 @@ class OrderController extends Controller
         if ($order->isFulfilled()) abort_unless($r->user()->isSuper(), 403);
         $money = ['required', 'regex:/^\d{1,7}(\.\d{1,2})?$/'];
         $discount = ['sometimes', 'required', 'numeric', 'between:0,100', 'regex:/^\d{1,3}(\.\d{1,2})?$/'];
-        $rules = ['delivery_service'=>'nullable|string|max:20','revision' => 'required|integer|min:0', 'fulfillment' => 'required|in:pickup,delivery', 'delivery' => $money, 'tax' => $money, 'tax_mode' => 'required|in:manual,recalculate', 'reason' => 'required|string|max:1000',
+        $rules = ['delivery_override'=>'sometimes|boolean','delivery_service'=>'nullable|string|max:20','revision' => 'required|integer|min:0', 'fulfillment' => 'required|in:pickup,delivery', 'delivery' => $money, 'tax' => $money, 'tax_mode' => 'required|in:manual,recalculate', 'reason' => 'required|string|max:1000',
             'items' => 'required|array|min:1|max:100', 'items.*' => 'array:quantity,unit_price,discount_percent,restock_returned', 'items.*.restock_returned'=>'sometimes|boolean', 'items.*.quantity' => 'required|integer|min:0|max:999', 'items.*.unit_price' => $money, 'items.*.discount_percent' => $discount,
             'add_items' => 'sometimes|array|max:20', 'add_items.*' => 'array:product_id,quantity,unit_price,discount_percent', 'add_items.*.product_id' => 'required|integer|distinct|exists:products,id', 'add_items.*.quantity' => 'required|integer|min:1|max:999', 'add_items.*.unit_price' => ['nullable', 'regex:/^\d{1,7}(\.\d{1,2})?$/'], 'add_items.*.discount_percent' => $discount,
             'first_name' => 'required|string|max:100', 'last_name' => 'nullable|string|max:100', 'email' => 'nullable|email|max:255', 'phone' => 'nullable|string|max:40'];
@@ -190,7 +190,7 @@ class OrderController extends Controller
         $warehouseOnly = $this->warehouseOnly();
         $completed = $r->routeIs('admin.orders.completed') || ($r->routeIs('admin.orders.export') && $r->input('view')==='completed');
         $r->validate(['status' => 'nullable|in:'.implode(',', array_keys(Order::STATUSES))]);
-        $orders = Order::with(['customer', 'payment', 'settlements', 'creator', 'items:id,order_id,name,inventory_shortage_quantity'])->where('status', $completed ? '=' : '!=', 'completed')->when($warehouseOnly, fn ($q) => $completed ? $q->where('created_by',$r->user()->id) : $q->visibleToWarehouse($r->user()->id))->when($r->filled('status'), fn ($q) => $q->where('status', $r->input('status')))->where('ordered_at', '>=', \App\Support\BusinessTime::start($from))->where('ordered_at', '<', \App\Support\BusinessTime::end($to))->when($search, fn ($q) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$search.'%')->orWhere('email', 'like', '%'.$search.'%')->orWhere('first_name', 'like', '%'.$search.'%')->orWhere('last_name', 'like', '%'.$search.'%')->orWhereHas('customer', fn ($customer) => $customer->where('account_type', 'business')->where('business_name', 'like', '%'.$search.'%'))));
+        $orders = Order::with(['customer', 'payment', 'settlements', 'creator', 'items:id,order_id,name,inventory_shortage_quantity'])->when($completed, fn ($q) => $q->whereIn('status', Order::PACKED_STATUSES), fn ($q) => $q->whereNotIn('status', Order::PACKED_STATUSES))->when($warehouseOnly, fn ($q) => $q->visibleToWarehouse($r->user()->id))->when($r->filled('status'), fn ($q) => $q->where('status', $r->input('status')))->where('ordered_at', '>=', \App\Support\BusinessTime::start($from))->where('ordered_at', '<', \App\Support\BusinessTime::end($to))->when($search, fn ($q) => $q->where(fn ($q) => $q->where('number', 'like', '%'.$search.'%')->orWhere('email', 'like', '%'.$search.'%')->orWhere('first_name', 'like', '%'.$search.'%')->orWhere('last_name', 'like', '%'.$search.'%')->orWhereHas('customer', fn ($customer) => $customer->where('account_type', 'business')->where('business_name', 'like', '%'.$search.'%'))));
         $r->validate(['per_page' => 'sometimes|in:10,20,50,100', 'sort' => 'sometimes|in:date,number,customer,creator,status', 'direction' => 'sometimes|in:asc,desc']);
         $sort = $r->input('sort', 'date');
         $direction = $r->input('direction', 'desc');
@@ -272,23 +272,30 @@ class OrderController extends Controller
 
     public function deliveryPrint(Request $request, Order $order)
     {
+        $this->readable($order, includeIncoming: false);
         return $this->deliveryDocument($request, $order, true);
     }
 
     public function deliveryForm(Request $request, Order $order)
     {
+        $this->readable($order, includeIncoming: false);
+        return $this->deliveryDocument($request, $order, false);
+    }
+
+    public function posDeliveryForm(Request $request, Order $order)
+    {
+        abort_unless($order->source === 'pos' && (int) $order->created_by === (int) $request->user()->id, 403);
         return $this->deliveryDocument($request, $order, false);
     }
 
     private function deliveryDocument(Request $request, Order $order, bool $envelope)
     {
-        $this->readable($order, includeIncoming: false);
         $request->validate(['download' => 'nullable|boolean']);
         $pdf = $request->boolean('download');
         $documents = app(\App\Services\OrderDeliveryDocuments::class);
         $doc = $documents->data($order, $envelope);
         $html = view($envelope ? 'documents.delivery-envelope' : 'documents.delivery-form', [
-            'doc' => $doc, 'pdf' => $pdf, 'backUrl' => route('admin.orders.show', $order),
+            'doc' => $doc, 'pdf' => $pdf, 'backUrl' => route($request->routeIs('admin.pos.delivery-form') ? 'admin.pos.order' : 'admin.orders.show', $order),
             'downloadUrl' => $request->url().'?download=1',
         ])->render();
         $headers = ['Cache-Control' => 'no-store, private', 'X-Content-Type-Options' => 'nosniff'];

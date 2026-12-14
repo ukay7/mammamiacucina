@@ -166,7 +166,7 @@ class PosController extends Controller
         $data += $request->only(\App\Services\DeliverySchedule::FIELDS);
         $order = $service->complete($data['quote'], $data, $request->user()->id)->refresh();
         return response()->json(['number' => $order->number, 'total' => $order->final_total_cents,
-            'receipt_url'=>route('orders.transfer-receipt.store',$order),'revision'=>$order->revision,'status'=>$order->status_label,'payment_method'=>$order->payment_method,'payment_status'=>$order->payment_status,'payment_status_label'=>$order->payment_status_label,'order_url'=>route('admin.pos.order',$order),'print_url' => route('admin.pos.receipt', $order)]);
+            'receipt_url'=>route('orders.transfer-receipt.store',$order),'revision'=>$order->revision,'status'=>$order->status_label,'payment_method'=>$order->payment_method,'payment_status'=>$order->payment_status,'payment_status_label'=>$order->payment_status_label,'order_url'=>route('admin.pos.order',$order),'delivery_form_url' => route('admin.pos.delivery-form', $order), 'print_url' => route('admin.pos.receipt', $order)]);
     }
 
     public function customer(Request $request, \App\Services\PosCustomer $service)

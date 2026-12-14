@@ -81,7 +81,7 @@ class AdminNavigation
         if(Str::startsWith($route,'admin.orders.')) {
             $order=$request->route('order');
             $view=$route==='admin.orders.export'?$request->input('view'):null;
-            $target=Str::startsWith($route,'admin.orders.deleted.')?'admin.orders.deleted.index':(($route==='admin.orders.completed' || $view==='completed' || ($order instanceof \App\Models\Order && $order->status==='completed'))?'admin.orders.completed':'admin.orders.index');
+            $target=Str::startsWith($route,'admin.orders.deleted.')?'admin.orders.deleted.index':(($route==='admin.orders.completed' || $view==='completed' || ($order instanceof \App\Models\Order && in_array($order->status, \App\Models\Order::PACKED_STATUSES, true)))?'admin.orders.completed':'admin.orders.index');
         } elseif(Str::startsWith($route,'admin.invoices.')) {
             $target='admin.customers.index';
         } elseif(Str::startsWith($route,'admin.payments.')) {
