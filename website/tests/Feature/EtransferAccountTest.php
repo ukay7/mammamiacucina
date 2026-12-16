@@ -48,7 +48,9 @@ class EtransferAccountTest extends TestCase
         $order=Order::firstOrFail();
         $this->get('/order-success')->assertOk()->assertSee('E-transfer account: transfers@example.test');
         $this->get(route('customer.order',$order))->assertOk()->assertSee('E-transfer account: transfers@example.test');
-        $this->actingAs($admin)->get(route('admin.orders.show',$order))->assertOk()->assertSee('E-transfer account: transfers@example.test');
+        $this->actingAs($admin)->get(route('admin.orders.show',$order))->assertOk()
+            ->assertDontSee('E-transfer account: transfers@example.test')->assertDontSee('Upload receipt')
+            ->assertSee(route('admin.orders.payments', $order));
 
         $this->put(route('admin.settings.update'),$this->settingsData('new-account@example.test'))->assertSessionHasNoErrors();
         $this->get(route('admin.orders.payments',$order))->assertOk()->assertSee('E-transfer account: new-account@example.test')->assertDontSee('E-transfer account: transfers@example.test')

@@ -3,6 +3,9 @@
 namespace App\Services;
 
 use App\Models\CustomerInvoice;
+use App\Models\CustomerReceiptLine;
+use App\Models\Order;
+use App\Models\User;
 use App\Support\BusinessTime;
 use Illuminate\Support\Facades\DB;
 
@@ -14,6 +17,40 @@ class AccountingDocuments
     ];
 
     public function __construct(private ReceivableAging $aging) {}
+
+    /** Load payment controls only for invoices on the current interactive report page. */
+    public function payableInvoices(array $headers, array $rows, User $user): array
+    {
+        if (! $user->hasAdminPermission('orders.manage')) return [];
+
+        $ids = [];
+        foreach ($rows as $values) {
+            $row = array_combine($headers, $values);
+            if ($row['Document type'] === self::TYPES['invoice'] && $row['Current balance CAD'] > 0) {
+                $ids[] = $row['Order ID'];
+            }
+        }
+        if (! $ids) return [];
+
+        $reserved = CustomerReceiptLine::query()
+            ->join('customer_receipts as r', 'r.id', '=', 'customer_receipt_lines.customer_receipt_id')
+            ->whereIn('r.target_order_id', $ids)->where('customer_receipt_lines.status', 'awaiting_clearance')
+            ->groupBy('r.target_order_id')->selectRaw('r.target_order_id, SUM(customer_receipt_lines.amount_cents) as cents')
+            ->pluck('cents', 'target_order_id');
+        $nodes = AdminNavigation::nodes();
+        $payable = [];
+        foreach (CustomerInvoice::with(['order.payment', 'order.settlements', 'order.customer'])->whereIn('order_id', $ids)->get() as $invoice) {
+            $order = $invoice->order;
+            $limit = $this->aging->invoiceBalance($invoice) - (int) $reserved->get($invoice->order_id, 0);
+            if ($limit <= 0 || ($order->payment && (! $order->payment->paid_at || $order->payment->attention))) continue;
+
+            $node = in_array($order->status, Order::PACKED_STATUSES, true) ? 'access.admin.orders.completed' : 'access.admin.orders.index';
+            if (AdminNavigation::allowed($user, $nodes[$node])) {
+                $payable[$invoice->label] = ['invoice' => $invoice, 'order' => $order, 'manualPaymentLimit' => $limit];
+            }
+        }
+        return $payable;
+    }
 
     public function report(array $f): array
     {

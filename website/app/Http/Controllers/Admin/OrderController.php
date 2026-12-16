@@ -153,7 +153,10 @@ class OrderController extends Controller
 
     public function settlement(Request $r, Order $order, OrderAmendment $service)
     {
-        $data = $r->validate(['revision' => 'required|integer|min:0', 'direction' => 'required|in:collect,refund', 'method' => 'required|in:cash,card,paypal,etransfer,cheque', 'amount' => ['required', 'regex:/^\d{1,7}(\.\d{1,2})?$/'], 'reference' => 'nullable|required_unless:method,cash|string|max:255', 'note' => 'required|string|max:1000', 'received' => 'accepted', 'receipt' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120']);
+        $data = $r->validate(['revision' => 'required|integer|min:0', 'direction' => $r->has('invoice_id') ? 'required|in:collect' : 'required|in:collect,refund',
+            'invoice_id' => ['sometimes', 'required', 'integer', \Illuminate\Validation\Rule::exists('customer_invoices', 'id')->where('order_id', $order->id)],
+            'method' => ['required', \Illuminate\Validation\Rule::in(array_keys(OrderAmendment::SETTLEMENT_METHODS))],
+            'amount' => ['required', 'regex:/^\d{1,7}(\.\d{1,2})?$/'], 'reference' => 'nullable|required_unless:method,cash|string|max:255', 'note' => 'required|string|max:1000', 'received' => 'accepted', 'receipt' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120']);
         $path = $r->hasFile('receipt') ? $r->file('receipt')->store('order-payment-receipts', 'local') : null;
         if ($r->hasFile('receipt') && !$path) {
             throw ValidationException::withMessages(['receipt'=>'Unable to save the payment receipt. Please try again.']);

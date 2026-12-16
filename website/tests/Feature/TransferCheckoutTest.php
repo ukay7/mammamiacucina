@@ -81,7 +81,9 @@ class TransferCheckoutTest extends TestCase
         $this->get(route('orders.transfer-receipt',$order))->assertOk()->assertHeader('Cache-Control','no-store, private');
         $this->post(route('orders.transfer.verify',$order),['revision'=>$order->revision,'received'=>1])->assertForbidden();
         $admin=$this->admin();
-        $this->actingAs($admin)->get(route('admin.orders.show',$order))->assertOk()->assertSee('Verify payment received',false);
+        $this->actingAs($admin)->get(route('admin.orders.show',$order))->assertOk()
+            ->assertDontSee('Replace receipt')->assertDontSee('Verify payment received')->assertSee(route('admin.orders.payments', $order));
+        $this->get(route('admin.orders.payments',$order))->assertOk()->assertSee('Verify payment received')->assertSee('View uploaded receipt');
         $this->post(route('orders.transfer.verify',$order),['revision'=>0,'received'=>1])->assertSessionHasErrors('order');
         $this->post(route('orders.transfer.verify',$order),['revision'=>$order->revision,'received'=>1])->assertRedirect()->assertSessionHasNoErrors();
         $order->refresh();

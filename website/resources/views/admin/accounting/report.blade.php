@@ -46,4 +46,24 @@
     @include('admin.accounting.table', ['rows' => $paginator])
     {{ $paginator->links() }}
 </section>
+@if($payableInvoices)
+    @php($etransferEmail = (\App\Models\GeneralSetting::find(1) ?? new \App\Models\GeneralSetting)->eTransferEmail())
+    <style>
+        .invoice-payment { width:min(690px,94vw); max-height:90vh; padding:24px; border:1px solid #dec9a8; border-radius:10px; background:#fffaf1; color:inherit }
+        .invoice-payment::backdrop { background:rgba(12,28,51,.55) }
+        .invoice-payment .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:12px }
+        .invoice-payment label { display:block }
+    </style>
+    @foreach($payableInvoices as $payment)
+        <dialog class="invoice-payment" id="pay-invoice-{{ $payment['invoice']->id }}" aria-labelledby="invoice-title-{{ $payment['invoice']->id }}">
+            <form method="dialog" class="float-right"><button type="submit" class="btn btn-sm btn-outline-primary">Close</button></form>
+            @include('admin.orders.settlement-form', $payment)
+        </dialog>
+    @endforeach
+    <script>
+        document.querySelectorAll('[data-pay-invoice]').forEach(button => {
+            button.addEventListener('click', () => document.getElementById(button.getAttribute('aria-controls')).showModal());
+        });
+    </script>
+@endif
 @endsection

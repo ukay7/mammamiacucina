@@ -59,7 +59,11 @@ class AccountingController extends Controller
         $suppliers = in_array('supplier', $active) ? Supplier::orderBy('name')->pluck('name', 'id') : collect();
         $categories = in_array('category', $active) ? Category::orderBy('name')->pluck('name', 'id') : collect();
 
-        return view('admin.accounting.report', compact('kind', 'title', 'headers', 'description', 'paginator', 'active', 'filters', 'suppliers', 'categories'));
+        $payableInvoices = $kind === 'documents'
+            ? app(AccountingDocuments::class)->payableInvoices($headers, $paginator->items(), $request->user())
+            : [];
+
+        return view('admin.accounting.report', compact('kind', 'title', 'headers', 'description', 'paginator', 'active', 'filters', 'suppliers', 'categories', 'payableInvoices'));
     }
 
     public function template()

@@ -171,6 +171,8 @@ class CustomerReceiptTest extends TestCase
         $this->assertSame(2500, $order->fresh()->balance_cents);
         $this->assertSame(20000, $older->fresh()->balance_cents);
         $this->assertSame(0, app(CustomerReceipts::class)->account($customer, targetOrderId: $order->id)['maximum_cents']);
+        $this->get(route('admin.accounting.report', ['documents', 'document_number' => $invoice->label]))
+            ->assertOk()->assertSee($invoice->label)->assertDontSee('Pay invoice')->assertDontSee('>No balance due</span>', false);
         $this->get($paymentsUrl)->assertOk()->assertSee($receipt->number)->assertSeeText('Print receipt');
 
         $assertInvoicePayments = function (array $expected) use ($order, $invoice, $receipt, $paymentsUrl): void {

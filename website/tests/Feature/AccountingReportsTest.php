@@ -29,7 +29,8 @@ class AccountingReportsTest extends TestCase
             $this->get(route('admin.accounting.report', [$kind, 'format' => 'csv']))->assertDownload($kind.'.csv');
             $this->get(route('admin.accounting.report', [$kind, 'format' => 'print']))->assertOk()->assertSee('Print / Save PDF');
         }
-        $this->get(route('admin.accounting.report', 'documents'))->assertSee($invoice->label)->assertSee('Download PDF');
+        $this->get(route('admin.accounting.report', 'documents'))->assertSee($invoice->label)->assertSee('Download PDF')
+            ->assertDontSee('Pay invoice')->assertDontSee(route('admin.orders.settlement', $order));
         $this->get(route('admin.accounting.document', [$order->customer_id, 'invoice', $invoice->id, 'download' => 1]))->assertOk()
             ->assertHeader('Content-Type', 'application/pdf');
         $this->get(route('admin.accounting.document', [$order->customer_id, 'account-proof', $invoice->id]))->assertNotFound();
@@ -56,6 +57,45 @@ class AccountingReportsTest extends TestCase
         $this->get(route('admin.accounting.report', ['documents', 'document_number' => $invoice->label]))
             ->assertOk()->assertSee($profile)->assertSee(route('admin.orders.show', $order))->assertSee('View document');
         $this->actingAs($this->accountant())->getJson(route('admin.customers.suggestions', ['q' => 'Lookup']))->assertForbidden();
+    }
+
+    public function test_report_collects_against_the_selected_invoice_and_excludes_credit_and_settled_invoices(): void
+    {
+        $order = $this->order();
+        $other = $this->order();
+        foreach ([$order, $other] as $sale) {
+            $sale->items()->create(['name' => 'Test item', 'quantity' => 1, 'unit_cents' => 10000, 'line_cents' => 10000]);
+        }
+        $invoice = app(CustomerInvoicing::class)->issue($order);
+        $otherInvoice = app(CustomerInvoicing::class)->issue($other);
+        $super = User::factory()->create(['role_id' => Role::where('is_super', true)->value('id'), 'is_active' => true]);
+        $url = route('admin.accounting.report', ['documents', 'document_number' => $invoice->label]);
+        $post = route('admin.orders.settlement', $order);
+        $this->actingAs($super);
+        $this->get(route('admin.accounting.report', 'documents'))->assertOk()
+            ->assertSee($post)->assertSee(route('admin.orders.settlement', $other));
+        $this->get($url.'&format=print')->assertOk()->assertDontSee('Pay invoice')->assertDontSee($post);
+        $page = $this->get($url)->assertOk()->assertSee('Pay invoice '.$invoice->label)
+            ->assertSee('aria-controls="pay-invoice-'.$invoice->id.'"', false)
+            ->assertSee('value="110.00"', false)->assertSee($post)->assertDontSee(route('admin.orders.settlement', $other));
+        $dialog = Str::between($page->getContent(), '<dialog class="invoice-payment"', '</dialog>');
+        preg_match_all('/<option value="([^"]+)"/', $dialog, $matches);
+        $this->assertEqualsCanonicalizing(['cash', 'card', 'paypal', 'etransfer', 'cheque'], $matches[1]);
+        $data = ['invoice_id' => $invoice->id, 'revision' => $order->revision ?? 0, 'direction' => 'collect',
+            'amount' => '40.00', 'note' => 'Verified at counter', 'received' => 1, 'method' => 'cash'];
+        $this->from($url)->post($post, ['method' => 'credit', 'reference' => 'test'] + $data)->assertSessionHasErrors('method');
+        $this->post($post, ['invoice_id' => $otherInvoice->id] + $data)->assertSessionHasErrors('invoice_id');
+        $this->post($post, ['received' => 0] + $data)->assertSessionHasErrors('received');
+        $this->assertSame(0, $order->settlements()->count());
+        $this->post($post, $data)->assertRedirect($url)->assertSessionHasNoErrors();
+        $this->assertSame(7000, $order->refresh()->balance_cents);
+        $this->get($url)->assertOk()->assertSee('value="70.00"', false);
+        $this->post($post, $data)->assertSessionHasErrors('order');
+        $this->post($post, ['revision' => $order->revision, 'amount' => '70.00', 'method' => 'card', 'reference' => 'T-123'] + $data)
+            ->assertSessionHasNoErrors();
+        $this->assertSame(0, $order->refresh()->balance_cents);
+        $this->assertSame(11000, $other->refresh()->balance_cents);
+        $this->get($url)->assertOk()->assertSee('>No balance due</span>', false)->assertDontSee('Pay invoice')->assertDontSee($post);
     }
 
     public function test_cash_flow_reports_confirmed_payments_until_bank_journals_are_available(): void

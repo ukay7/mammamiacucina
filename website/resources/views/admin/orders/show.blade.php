@@ -15,7 +15,9 @@
     @endif
     @if($order->balance_cents<0)<div class="alert alert-info"><strong>Refund Due: CAD {{ number_format(-$order->balance_cents/100,2) }}</strong><p>The customer has paid more than the adjusted order amount. Record the payout after returning the money.</p>@include('admin.orders.refund-button')</div>@endif
     @include('partials.order-commercial')
-    @include('partials.transfer-receipt')
+    @if($order->payment_method === 'cheque')
+        @include('partials.transfer-receipt')
+    @endif
     @include('admin.orders.payment')
 </div>
 

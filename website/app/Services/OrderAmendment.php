@@ -15,6 +15,8 @@ use Illuminate\Validation\ValidationException;
 
 class OrderAmendment
 {
+    public const SETTLEMENT_METHODS = ['cash' => 'Cash', 'card' => 'Card', 'etransfer' => 'E-transfer', 'paypal' => 'PayPal', 'cheque' => 'Cheque'];
+
     private function fail(string $message): never
     {
         throw ValidationException::withMessages(['order' => $message]);
